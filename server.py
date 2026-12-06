@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 from contextlib import asynccontextmanager
 from datetime import date as dt_date
@@ -10,6 +11,8 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, Field
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +26,7 @@ from ai_engine import (
     test_ai_connection,
 )
 from core import delete_document_full, extract_text_from_file, get_document_full_text, ingest_content, search_knowledge
+from crypto_utils import encrypt_file_in_place, read_decrypted_file_bytes
 from database import (
     add_conversation_message,
     authenticate_user,
@@ -37,6 +41,7 @@ from database import (
     get_document,
     get_knowledge_graph,
     get_or_create_conversation,
+    get_security_telemetry,
     get_session_user,
     get_user,
     init_db,
@@ -47,10 +52,19 @@ from database import (
     list_user_conversations,
     list_users,
     log_query,
+    mark_user_email_verified,
     resolve_conflict,
     review_alert,
     update_settings,
     user_can_access,
+)
+from security_service import (
+    create_captcha_challenge,
+    get_smtp_config,
+    is_valid_email_address,
+    send_verification_otp,
+    verify_captcha_challenge,
+    verify_email_otp,
 )
 from evaluation import run_evaluation_suite
 from meeting_pdf import (
@@ -82,6 +96,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.url.path.startswith("/api/auth/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+
 app.mount(
     "/static",
     StaticFiles(directory=os.path.join(BASE_DIR, "frontend")),
@@ -117,6 +144,8 @@ class LoginPayload(BaseModel):
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
     portal: str = Field(default="member")
+    captcha_id: str = Field(min_length=1)
+    captcha_answer: str = Field(min_length=1)
 
 
 class RegisterPayload(BaseModel):
@@ -124,6 +153,34 @@ class RegisterPayload(BaseModel):
     full_name: str = Field(min_length=2)
     department: str = Field(default="Engineering")
     password: str = Field(min_length=4)
+    captcha_id: str = Field(min_length=1)
+    captcha_answer: str = Field(min_length=1)
+    otp_code: Optional[str] = None
+
+
+class SendOtpPayload(BaseModel):
+    email: str = Field(min_length=5)
+    purpose: str = Field(default="register")
+    captcha_id: str = Field(min_length=1)
+    captcha_answer: str = Field(min_length=1)
+
+
+class OtpLoginPayload(BaseModel):
+    email: str = Field(min_length=5)
+    otp_code: str = Field(min_length=4)
+    portal: str = Field(default="member")
+    captcha_id: str = Field(min_length=1)
+    captcha_answer: str = Field(min_length=1)
+
+
+class VerifyEmailPayload(BaseModel):
+    otp_code: str = Field(min_length=4)
+
+
+class GoogleAuthPayload(BaseModel):
+    credential: str = Field(min_length=10)
+    portal: str = Field(default="member")
+    department: str = Field(default="Engineering")
 
 
 class TextIngestPayload(BaseModel):
@@ -169,6 +226,14 @@ class SettingsPayload(BaseModel):
     llm_base_url: Optional[str] = None
     gemini_api_key: Optional[str] = None
     llm_api_key: Optional[str] = None
+    google_client_id: Optional[str] = None
+    google_admin_emails: Optional[str] = None
+    smtp_host: Optional[str] = None
+    smtp_port: Optional[str] = None
+    smtp_user: Optional[str] = None
+    smtp_password: Optional[str] = None
+    smtp_from: Optional[str] = None
+    require_email_verification: Optional[str] = None
 
 
 class RadarReviewPayload(BaseModel):
@@ -221,17 +286,57 @@ def health_check():
     }
 
 
-# --- Authentication ---
+# --- Authentication, CAPTCHA & Email OTP ---
+
+@app.get("/api/auth/security-config")
+def get_auth_security_config():
+    smtp_cfg = get_smtp_config()
+    client_id, _ = _get_google_oauth_config()
+    return {
+        "captcha_required": True,
+        "smtp_configured": smtp_cfg["configured"],
+        "email_verification_enforced": smtp_cfg["verification_enforced"],
+        "require_email_verification": smtp_cfg["require_email_verification"],
+        "google_oauth_configured": bool(client_id),
+        "encryption_cipher": "AES-256-GCM + HKDF-SHA256",
+    }
+
+
+@app.get("/api/auth/captcha")
+def get_captcha():
+    return create_captcha_challenge()
+
+
+@app.post("/api/auth/send-otp")
+def send_email_verification_otp(payload: SendOtpPayload):
+    if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
+        raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
+    clean_email = payload.email.strip().lower()
+    if payload.purpose == "register" and get_user(clean_email):
+        raise HTTPException(status_code=400, detail="An account with this email already exists. Please sign in.")
+    if payload.purpose == "login" and not get_user(clean_email):
+        raise HTTPException(status_code=404, detail="No account matches this email address.")
+    try:
+        return send_verification_otp(clean_email, purpose=payload.purpose)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to send verification email via SMTP: {exc}")
+
 
 @app.post("/api/auth/login")
 def login(payload: LoginPayload):
+    if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
+        raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
     require_adm = payload.portal == "admin"
     user = authenticate_user(payload.username, payload.password, require_admin=require_adm)
     if not user:
         detail = (
             "Invalid administrator credentials or insufficient privileges."
             if require_adm
-            else "Invalid username or password."
+            else "Invalid email/username or password."
         )
         raise HTTPException(status_code=401, detail=detail)
 
@@ -240,18 +345,62 @@ def login(payload: LoginPayload):
     return {"token": token, "user": safe_user}
 
 
+@app.post("/api/auth/login-otp")
+def login_with_email_otp(payload: OtpLoginPayload):
+    if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
+        raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
+    clean_email = payload.email.strip().lower()
+    user = get_user(clean_email)
+    if not user:
+        raise HTTPException(status_code=404, detail="No account matches this email address.")
+    if payload.portal == "admin" and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="This email account does not have administrator privileges.")
+    ok, msg = verify_email_otp(clean_email, payload.otp_code, purpose="login")
+    if not ok:
+        raise HTTPException(status_code=401, detail=msg)
+    mark_user_email_verified(clean_email)
+    user = get_user(clean_email) or user
+    token = create_session(user["username"])
+    safe_user = {k: v for k, v in user.items() if k != "password_hash"}
+    return {"token": token, "user": safe_user, "auth_provider": "email_otp"}
+
+
 @app.post("/api/admin/login")
 def admin_login(payload: LoginPayload):
-    return login(LoginPayload(username=payload.username, password=payload.password, portal="admin"))
+    return login(
+        LoginPayload(
+            username=payload.username,
+            password=payload.password,
+            portal="admin",
+            captcha_id=payload.captcha_id,
+            captcha_answer=payload.captcha_answer,
+        )
+    )
 
 
 @app.post("/api/auth/register")
 def register_gmail_account(payload: RegisterPayload):
+    if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
+        raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
     clean_email = payload.email.strip().lower()
-    if "@" not in clean_email or "." not in clean_email.split("@", 1)[1]:
-        raise HTTPException(status_code=400, detail="Please enter a valid Gmail or work email address.")
+    if not is_valid_email_address(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid existing email address.")
     if get_user(clean_email):
         raise HTTPException(status_code=400, detail="An account with this email already exists. Please sign in.")
+
+    smtp_cfg = get_smtp_config()
+    verified_flag = 0
+    if payload.otp_code and payload.otp_code.strip():
+        ok, msg = verify_email_otp(clean_email, payload.otp_code.strip(), purpose="register")
+        if not ok:
+            raise HTTPException(status_code=400, detail=msg)
+        verified_flag = 1
+    elif smtp_cfg["verification_enforced"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Email OTP verification required: click 'Send Verification Code' and enter the 6-digit code from your email.",
+        )
+
     base_uname = "".join(c if (c.isalnum() or c in "._-") else "_" for c in clean_email.split("@", 1)[0]) or "member"
     uname = base_uname
     suffix = 1
@@ -268,10 +417,104 @@ def register_gmail_account(payload: RegisterPayload):
         department=payload.department,
         allowed_departments=allowed,
         password=payload.password,
+        email_verified=verified_flag,
+        auth_provider="email_otp" if verified_flag else "local",
     )
     token = create_session(user["username"])
     user.pop("password_hash", None)
     return {"token": token, "user": user}
+
+
+@app.post("/api/auth/verify-email")
+def verify_current_user_email(payload: VerifyEmailPayload, user: Dict[str, Any] = Depends(get_current_user)):
+    ok, msg = verify_email_otp(user["email"], payload.otp_code, purpose="verify")
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    mark_user_email_verified(user["email"])
+    return {"verified": True, "email": user["email"]}
+
+
+def _get_google_oauth_config() -> tuple[str, set[str]]:
+    settings = get_all_settings()
+    client_id = (settings.get("google_client_id") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+    admin_raw = (settings.get("google_admin_emails") or os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com")).strip()
+    admin_emails = {e.strip().lower() for e in admin_raw.split(",") if e.strip()}
+    return client_id, admin_emails
+
+
+@app.get("/api/auth/google/config")
+def get_google_oauth_config():
+    client_id, _ = _get_google_oauth_config()
+    return {
+        "configured": bool(client_id),
+        "client_id": client_id,
+    }
+
+
+@app.post("/api/auth/google")
+def google_oauth_login(payload: GoogleAuthPayload):
+    client_id, admin_emails = _get_google_oauth_config()
+    if not client_id:
+        raise HTTPException(
+            status_code=503,
+            detail="Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID in .env or Admin Console -> AI & Company Settings.",
+        )
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            payload.credential,
+            google_requests.Request(),
+            client_id,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid Google sign-in token: {exc}")
+
+    email = (idinfo.get("email") or "").strip().lower()
+    if not email or not idinfo.get("email_verified"):
+        raise HTTPException(status_code=401, detail="Google account email must be verified.")
+
+    require_adm = payload.portal == "admin"
+    user = get_user(email)
+    if user:
+        if require_adm and user.get("role") != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="This Gmail/Google account does not have administrator privileges.",
+            )
+        mark_user_email_verified(email, auth_provider="google")
+        user = get_user(email) or user
+    else:
+        is_allowed_admin = email in admin_emails
+        if require_adm and not is_allowed_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="This Gmail/Google account is not authorized for the Admin Console.",
+            )
+        base_uname = "".join(c if (c.isalnum() or c in "._-") else "_" for c in email.split("@", 1)[0]) or "member"
+        uname = base_uname
+        suffix = 1
+        while get_user(uname):
+            suffix += 1
+            uname = f"{base_uname}{suffix}"
+        role = "admin" if is_allowed_admin else "member"
+        dept = "Executive" if role == "admin" else payload.department
+        allowed = ["*"] if role == "admin" else (["Public", dept] if dept != "Public" else ["Public"])
+        full_name = (idinfo.get("name") or email.split("@", 1)[0]).strip()
+        user = create_user(
+            username=uname,
+            email=email,
+            full_name=full_name,
+            title="VP of Knowledge & Platform" if role == "admin" else "Team Member",
+            role=role,
+            department=dept,
+            allowed_departments=allowed,
+            password=secrets.token_urlsafe(24),
+            email_verified=1,
+            auth_provider="google",
+        )
+
+    token = create_session(user["username"])
+    safe_user = {k: v for k, v in user.items() if k != "password_hash"}
+    return {"token": token, "user": safe_user, "auth_provider": "google"}
 
 
 @app.post("/api/auth/logout")
@@ -360,7 +603,15 @@ def serve_document_file(
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Original binary file is not stored on disk.")
     media = "application/pdf" if file_path.lower().endswith(".pdf") else "application/octet-stream"
-    return FileResponse(file_path, media_type=media, headers={"Content-Disposition": f"inline; filename=\"{doc['filename']}\""})
+    try:
+        plain_bytes = read_decrypted_file_bytes(file_path, aad=doc["filename"])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not decrypt stored file: {exc}")
+    return Response(
+        content=plain_bytes,
+        media_type=media,
+        headers={"Content-Disposition": f'inline; filename="{doc["filename"]}"'},
+    )
 
 
 @app.delete("/api/documents/{doc_id}")
@@ -421,6 +672,7 @@ async def ingest_files(
             access_level=access_level,
             file_path=dest_path,
         )
+        encrypt_file_in_place(dest_path, aad=filename)
         results.append(res)
 
     return {
@@ -812,6 +1064,7 @@ async def convert_meeting_to_pdf(
             access_level=access_level,
             file_path=pdf_path,
         )
+    encrypt_file_in_place(pdf_path, aad=pdf_filename)
 
     return {
         "status": "success",
@@ -863,6 +1116,8 @@ def admin_delete_user(username: str, _admin: Dict[str, Any] = Depends(require_ad
 def admin_get_settings(_admin: Dict[str, Any] = Depends(require_admin)):
     settings = get_all_settings()
     external_ok, provider, model = is_external_ai_configured()
+    google_client_id, _ = _get_google_oauth_config()
+    smtp_cfg = get_smtp_config()
     return {
         "company_name": settings.get("company_name", "NexusCore Technologies"),
         "company_tagline": settings.get("company_tagline", ""),
@@ -871,6 +1126,18 @@ def admin_get_settings(_admin: Dict[str, Any] = Depends(require_admin)):
         "llm_base_url": settings.get("llm_base_url", ""),
         "gemini_key_configured": bool((settings.get("gemini_api_key") or os.getenv("GEMINI_API_KEY", "")).strip()),
         "llm_key_configured": bool((settings.get("llm_api_key") or os.getenv("LLM_API_KEY", "")).strip()),
+        "google_client_id": google_client_id,
+        "google_admin_emails": settings.get("google_admin_emails", os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com")),
+        "google_oauth_configured": bool(google_client_id),
+        "smtp_host": smtp_cfg["host"],
+        "smtp_port": str(smtp_cfg["port"]),
+        "smtp_user": smtp_cfg["user"],
+        "smtp_from": smtp_cfg["from_email"],
+        "smtp_password_configured": bool(smtp_cfg["password"]),
+        "smtp_configured": smtp_cfg["configured"],
+        "require_email_verification": smtp_cfg["require_email_verification"],
+        "email_verification_enforced": smtp_cfg["verification_enforced"],
+        "security_telemetry": get_security_telemetry(),
         "active_provider": provider,
         "external_ai_configured": external_ok,
     }
@@ -879,7 +1146,20 @@ def admin_get_settings(_admin: Dict[str, Any] = Depends(require_admin)):
 @app.post("/api/admin/settings")
 def admin_update_settings(payload: SettingsPayload, _admin: Dict[str, Any] = Depends(require_admin)):
     updates: Dict[str, str] = {}
-    for field in ["company_name", "company_tagline", "ai_provider", "llm_model", "llm_base_url"]:
+    for field in [
+        "company_name",
+        "company_tagline",
+        "ai_provider",
+        "llm_model",
+        "llm_base_url",
+        "google_client_id",
+        "google_admin_emails",
+        "smtp_host",
+        "smtp_port",
+        "smtp_user",
+        "smtp_from",
+        "require_email_verification",
+    ]:
         val = getattr(payload, field)
         if val is not None:
             updates[field] = val.strip()
@@ -887,9 +1167,24 @@ def admin_update_settings(payload: SettingsPayload, _admin: Dict[str, Any] = Dep
         updates["gemini_api_key"] = payload.gemini_api_key.strip()
     if payload.llm_api_key is not None and payload.llm_api_key.strip():
         updates["llm_api_key"] = payload.llm_api_key.strip()
+    if payload.smtp_password is not None and payload.smtp_password.strip():
+        updates["smtp_password"] = payload.smtp_password.strip()
 
     update_settings(updates)
     return admin_get_settings(_admin)
+
+
+@app.get("/api/admin/security-status")
+def admin_security_status(_admin: Dict[str, Any] = Depends(require_admin)):
+    smtp_cfg = get_smtp_config()
+    client_id, _ = _get_google_oauth_config()
+    return {
+        "telemetry": get_security_telemetry(),
+        "smtp_configured": smtp_cfg["configured"],
+        "email_verification_enforced": smtp_cfg["verification_enforced"],
+        "google_oauth_configured": bool(client_id),
+        "captcha_enabled": True,
+    }
 
 
 @app.post("/api/admin/seed-demo")

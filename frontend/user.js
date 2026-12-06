@@ -91,13 +91,15 @@ function renderUserLogin(message = "") {
                             <input type="email" id="loginUser" placeholder="name@gmail.com" autocomplete="email">
                         </div>
 
-                        <div style="margin-bottom:18px;">
+                        <div style="margin-bottom:14px;">
                             <label class="field-label">Password</label>
                             <div class="password-wrap">
-                                <input type="password" id="loginPass" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitUserLogin()">
+                                <input type="password" id="loginPass" placeholder="Enter your password" autocomplete="current-password">
                                 <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('loginPass', this)">👁</button>
                             </div>
                         </div>
+
+                        ${renderCaptchaWidgetHTML("userLogin")}
 
                         <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitUserLogin()">
                             Sign in with Gmail
@@ -106,7 +108,7 @@ function renderUserLogin(message = "") {
 
                     <div id="authRegisterPane" style="display:none;">
                         <div style="margin-bottom:11px;">
-                            <label class="field-label">Gmail Address</label>
+                            <label class="field-label">Original Existing Email ID (for Verification)</label>
                             <input type="email" id="regEmail" placeholder="yourname@gmail.com" autocomplete="email">
                         </div>
                         <div class="grid-2" style="gap:10px;margin-bottom:11px;">
@@ -124,21 +126,33 @@ function renderUserLogin(message = "") {
                                 </select>
                             </div>
                         </div>
-                        <div style="margin-bottom:16px;">
+                        <div style="margin-bottom:12px;">
                             <label class="field-label">Create Password</label>
                             <div class="password-wrap">
-                                <input type="password" id="regPass" placeholder="Min 4 characters" onkeydown="if(event.key==='Enter') submitUserRegister()">
+                                <input type="password" id="regPass" placeholder="Min 4 characters">
                                 <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('regPass', this)">👁</button>
                             </div>
                         </div>
+                        ${renderCaptchaWidgetHTML("userReg")}
+                        <div class="otp-row">
+                            <div>
+                                <label class="field-label">Email Verification OTP (6 digits)</label>
+                                <input type="text" id="regOtp" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
+                            </div>
+                            <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'regEmail', captchaPrefix:'userReg', purpose:'register', msgId:'loginMsg', btnEl:this})">
+                                ✉ Send OTP
+                            </button>
+                        </div>
                         <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitUserRegister()">
-                            Register & Sign In
+                            Verify &amp; Sign In
                         </button>
                     </div>
 
                     <div id="loginMsg"${message ? ` style="margin-top:12px;"` : ""}>
                         ${message ? `<div class="badge badge-amber" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(message)}</div>` : ""}
                     </div>
+
+                    ${renderGoogleAuthBlock("userGoogleAuth", "Continue with Google (Gmail)")}
 
                     <div style="text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
                         <a class="portal-switch-link" href="/home">← Back to Echo Home (/home)</a>
@@ -147,6 +161,15 @@ function renderUserLogin(message = "") {
             </div>
         </div>
     `;
+    refreshCaptchaWidget("userLogin");
+    refreshCaptchaWidget("userReg");
+    initGoogleOAuthWidget({
+        containerId: "userGoogleAuth",
+        msgId: "loginMsg",
+        portal: "member",
+        tokenKey: USER_TOKEN_KEY,
+        redirectUrl: "/user",
+    });
 }
 
 function switchAuthTab(mode) {
@@ -164,17 +187,19 @@ async function submitUserRegister() {
     const full_name = document.getElementById("regName").value.trim();
     const department = document.getElementById("regDept").value;
     const password = document.getElementById("regPass").value;
+    const otp_code = document.getElementById("regOtp")?.value?.trim() || "";
+    const { captcha_id, captcha_answer } = getCaptchaPayload("userReg");
     const msgEl = document.getElementById("loginMsg");
-    if (!email || !full_name || password.length < 4) {
+    if (!email || !full_name || password.length < 4 || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter a valid Gmail, your name, and a password (min 4 chars).</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email, name, password (min 4 chars), and CAPTCHA code.</div>`;
         return;
     }
     try {
         const res = await apiRequest("/api/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, full_name, department, password }),
+            body: JSON.stringify({ email, full_name, department, password, otp_code: otp_code || null, captcha_id, captcha_answer }),
         });
         localStorage.setItem(USER_TOKEN_KEY, res.token);
         userState.user = res.user;
@@ -183,24 +208,26 @@ async function submitUserRegister() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("userReg");
     }
 }
 
 async function submitUserLogin() {
     const username = document.getElementById("loginUser").value.trim();
     const password = document.getElementById("loginPass").value;
+    const { captcha_id, captcha_answer } = getCaptchaPayload("userLogin");
     const msgEl = document.getElementById("loginMsg");
 
-    if (!username || !password) {
+    if (!username || !password || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Please enter your username and password.</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email/username, password, and Security CAPTCHA code.</div>`;
         return;
     }
     try {
         const res = await apiRequest("/api/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password, portal: "member" }),
+            body: JSON.stringify({ username, password, portal: "member", captcha_id, captcha_answer }),
         });
         localStorage.setItem(USER_TOKEN_KEY, res.token);
         userState.user = res.user;
@@ -209,6 +236,7 @@ async function submitUserLogin() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("userLogin");
     }
 }
 

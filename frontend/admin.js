@@ -80,17 +80,21 @@ function renderAdminLogin(message = "") {
                         <input type="email" id="adminUser" placeholder="admin@gmail.com" autocomplete="email">
                     </div>
 
-                    <div style="margin-bottom:18px;">
+                    <div style="margin-bottom:14px;">
                         <label class="field-label">Password</label>
                         <div class="password-wrap">
-                            <input type="password" id="adminPass" placeholder="Enter admin password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitAdminLogin()">
+                            <input type="password" id="adminPass" placeholder="Enter admin password" autocomplete="current-password">
                             <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('adminPass', this)">👁</button>
                         </div>
                     </div>
 
+                    ${renderCaptchaWidgetHTML("adminLogin")}
+
                     <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitAdminLogin()">
                         Sign In
                     </button>
+
+                    ${renderGoogleAuthBlock("adminGoogleAuth", "Continue with Admin Google (Gmail)")}
 
                     <div id="adminLoginMsg"${message ? ` style="margin-top:12px;"` : ""}>
                         ${message ? `<div class="badge badge-amber" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(message)}</div>` : ""}
@@ -103,23 +107,32 @@ function renderAdminLogin(message = "") {
             </div>
         </div>
     `;
+    refreshCaptchaWidget("adminLogin");
+    initGoogleOAuthWidget({
+        containerId: "adminGoogleAuth",
+        msgId: "adminLoginMsg",
+        portal: "admin",
+        tokenKey: ADMIN_TOKEN_KEY,
+        redirectUrl: "/admin",
+    });
 }
 
 async function submitAdminLogin() {
     const username = document.getElementById("adminUser").value.trim();
     const password = document.getElementById("adminPass").value;
+    const { captcha_id, captcha_answer } = getCaptchaPayload("adminLogin");
     const msgEl = document.getElementById("adminLoginMsg");
 
-    if (!username || !password) {
+    if (!username || !password || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Please enter your administrator credentials.</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter administrator credentials and Security CAPTCHA code.</div>`;
         return;
     }
     try {
         const res = await apiRequest("/api/admin/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password, portal: "admin" }),
+            body: JSON.stringify({ username, password, portal: "admin", captcha_id, captcha_answer }),
         });
         localStorage.setItem(ADMIN_TOKEN_KEY, res.token);
         adminState.user = res.user;
@@ -128,6 +141,7 @@ async function submitAdminLogin() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("adminLogin");
     }
 }
 
@@ -435,7 +449,13 @@ async function renderUsersTab(container) {
                         <tbody>
                             ${users.map((u) => `
                                 <tr>
-                                    <td><strong>${escapeHTML(u.email || u.username)}</strong><br><span style="font-size:11.5px;color:var(--text-muted);">${escapeHTML(u.full_name)} · @${escapeHTML(u.username)}</span></td>
+                                    <td>
+                                        <strong>${escapeHTML(u.email || u.username)}</strong>
+                                        <span class="badge ${u.email_verified ? "badge-green" : "badge-amber"}" style="margin-left:6px;font-size:10px;">
+                                            ${u.email_verified ? "✓ Verified" : "Pending OTP"}
+                                        </span>
+                                        <br><span style="font-size:11.5px;color:var(--text-muted);">${escapeHTML(u.full_name)} · @${escapeHTML(u.username)} (${escapeHTML(u.auth_provider || "local")})</span>
+                                    </td>
                                     <td><span class="badge ${u.role === "admin" ? "badge-amber" : "badge-blue"}">${escapeHTML(u.role)}</span></td>
                                     <td>${escapeHTML(u.department)}</td>
                                     <td>${u.allowed_departments.map((d) => `<span class="badge badge-purple" style="margin:1px;">${escapeHTML(d)}</span>`).join("")}</td>
@@ -523,15 +543,49 @@ async function removeUser(username) {
 
 async function renderAISettingsTab(container) {
     const settings = await apiRequest("/api/admin/settings");
+    const sec = settings.security_telemetry || {};
     container.innerHTML = `
         <div class="page-header">
             <div>
-                <h1>AI Provider & Company Configuration</h1>
-                <p>Configure organization branding, Generative AI backend (Gemini / OpenAI / Local Grounded), and demo dataset.</p>
+                <h1>AI Provider, Security &amp; Encryption Configuration</h1>
+                <p>Configure organization branding, AI provider, real email OTP verification (SMTP TLS), Google OAuth 2.0, and inspect AES-256-GCM encryption posture.</p>
             </div>
         </div>
 
-        <div class="panel" style="max-width:640px;">
+        <div class="panel" style="max-width:720px;margin-bottom:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                <strong style="font-size:15px;">🔒 High-Strength Encryption &amp; Security Posture</strong>
+                <span class="badge badge-green">AES-256-GCM + HKDF-SHA256 Active</span>
+            </div>
+            <div class="grid-3" style="gap:10px;font-size:12.5px;">
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Storage Cipher</div>
+                    <strong>${escapeHTML(sec.cipher || "AES-256-GCM")}</strong>
+                </div>
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Passwords &amp; Sessions</div>
+                    <strong>bcrypt + SHA-256 Tokens</strong>
+                </div>
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Bot Defense</div>
+                    <strong>Single-Use SVG CAPTCHA</strong>
+                </div>
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Encrypted Doc Summaries</div>
+                    <strong>${sec.encrypted_doc_summaries ?? 0} / ${sec.total_docs ?? 0}</strong>
+                </div>
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Encrypted Disk Files</div>
+                    <strong>${sec.encrypted_disk_files ?? 0} uploads</strong>
+                </div>
+                <div class="item-card" style="margin-bottom:0;">
+                    <div style="color:var(--text-muted);">Encrypted Chat Messages</div>
+                    <strong>${sec.encrypted_chat_messages ?? 0} / ${sec.total_chat_messages ?? 0}</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel" style="max-width:720px;">
             <label class="field-label">Company Name</label>
             <input type="text" id="cfgCompany" value="${escapeHTML(settings.company_name)}" style="margin-bottom:12px;">
 
@@ -546,11 +600,70 @@ async function renderAISettingsTab(container) {
             <label class="field-label">Model Name</label>
             <input type="text" id="cfgModel" value="${escapeHTML(settings.llm_model)}" style="margin-bottom:12px;">
 
-            <label class="field-label">Gemini API Key ${settings.gemini_key_configured ? "(Configured)" : "(Not set)"}</label>
+            <label class="field-label">Gemini API Key ${settings.gemini_key_configured ? "(Encrypted & Configured)" : "(Not set)"}</label>
             <input type="password" id="cfgGeminiKey" placeholder="Leave blank to keep existing" style="margin-bottom:12px;">
 
-            <label class="field-label">OpenAI-Compatible API Key ${settings.llm_key_configured ? "(Configured)" : "(Not set)"}</label>
+            <label class="field-label">OpenAI-Compatible API Key ${settings.llm_key_configured ? "(Encrypted & Configured)" : "(Not set)"}</label>
             <input type="password" id="cfgLlmKey" placeholder="Leave blank to keep existing" style="margin-bottom:16px;">
+
+            <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:14px;">✉ Original Existing Email OTP Verification (SMTP TLS)</strong>
+                <span class="badge ${settings.smtp_configured ? "badge-green" : "badge-amber"}">
+                    ${settings.smtp_configured ? "SMTP Configured" : "SMTP Credentials Needed"}
+                </span>
+            </div>
+            <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">
+                Sends 6-digit verification codes directly to users&apos; real Gmail/work inboxes over TLS. For Gmail, use a 16-character Google App Password (encrypted with AES-256-GCM at rest).
+            </p>
+            <div class="grid-3" style="gap:10px;margin-bottom:10px;">
+                <div>
+                    <label class="field-label">SMTP Host</label>
+                    <input type="text" id="cfgSmtpHost" value="${escapeHTML(settings.smtp_host || "smtp.gmail.com")}">
+                </div>
+                <div>
+                    <label class="field-label">SMTP Port</label>
+                    <input type="text" id="cfgSmtpPort" value="${escapeHTML(settings.smtp_port || "587")}">
+                </div>
+                <div>
+                    <label class="field-label">OTP Requirement</label>
+                    <select id="cfgRequireEmailVerify">
+                        <option value="auto" ${settings.require_email_verification === "auto" ? "selected" : ""}>Auto (Enforce if SMTP set)</option>
+                        <option value="true" ${settings.require_email_verification === "true" ? "selected" : ""}>Always Required</option>
+                        <option value="false" ${settings.require_email_verification === "false" ? "selected" : ""}>Optional</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid-2" style="gap:10px;margin-bottom:10px;">
+                <div>
+                    <label class="field-label">Sender Gmail / SMTP User</label>
+                    <input type="email" id="cfgSmtpUser" value="${escapeHTML(settings.smtp_user || "")}" placeholder="yourteam@gmail.com">
+                </div>
+                <div>
+                    <label class="field-label">SMTP / Gmail App Password ${settings.smtp_password_configured ? "(Encrypted & Saved)" : "(Not set)"}</label>
+                    <input type="password" id="cfgSmtpPass" placeholder="Leave blank to keep existing">
+                </div>
+            </div>
+            <label class="field-label">Sender Display Email (Optional)</label>
+            <input type="email" id="cfgSmtpFrom" value="${escapeHTML(settings.smtp_from || "")}" placeholder="Defaults to SMTP User" style="margin-bottom:16px;">
+
+            <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:14px;">Gmail Web / Google OAuth 2.0 Login</strong>
+                <span class="badge ${settings.google_oauth_configured ? "badge-green" : "badge-amber"}">
+                    ${settings.google_oauth_configured ? "OAuth Configured" : "Client ID Required"}
+                </span>
+            </div>
+            <label class="field-label">Google OAuth Web Client ID</label>
+            <input type="text" id="cfgGoogleClientId" value="${escapeHTML(settings.google_client_id || "")}" placeholder="1234567890-abcdefg.apps.googleusercontent.com" style="margin-bottom:8px;">
+            <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:12px;">
+                Add <code>http://127.0.0.1:8000</code> &amp; <code>http://localhost:8000</code> as Authorized JavaScript origins in Google Cloud Console.
+            </p>
+
+            <label class="field-label">Authorized Admin Gmail Addresses (comma-separated)</label>
+            <input type="text" id="cfgGoogleAdmins" value="${escapeHTML(settings.google_admin_emails || "admin@gmail.com")}" placeholder="admin@gmail.com, lead@gmail.com" style="margin-bottom:16px;">
 
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button class="btn-primary" onclick="saveAdminSettings()">Save Configuration</button>
@@ -573,9 +686,18 @@ async function saveAdminSettings() {
                 llm_model: document.getElementById("cfgModel").value,
                 gemini_api_key: document.getElementById("cfgGeminiKey").value || null,
                 llm_api_key: document.getElementById("cfgLlmKey").value || null,
+                smtp_host: document.getElementById("cfgSmtpHost").value,
+                smtp_port: document.getElementById("cfgSmtpPort").value,
+                smtp_user: document.getElementById("cfgSmtpUser").value,
+                smtp_password: document.getElementById("cfgSmtpPass").value || null,
+                smtp_from: document.getElementById("cfgSmtpFrom").value,
+                require_email_verification: document.getElementById("cfgRequireEmailVerify").value,
+                google_client_id: document.getElementById("cfgGoogleClientId").value,
+                google_admin_emails: document.getElementById("cfgGoogleAdmins").value,
             }),
         });
-        msg.innerHTML = `<span class="badge badge-green">Configuration saved!</span>`;
+        __googleOAuthConfig = null;
+        msg.innerHTML = `<span class="badge badge-green">Configuration saved &amp; secrets encrypted!</span>`;
         setTimeout(() => renderAdminShell(), 600);
     } catch (err) {
         msg.innerHTML = `<span class="badge badge-red">${escapeHTML(err.message)}</span>`;

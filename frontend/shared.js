@@ -901,3 +901,245 @@ function inspectGraphNode(idx) {
         </div>
     `;
 }
+
+// --- Google / Gmail Web OAuth 2.0 Sign-In ---
+
+let __googleOAuthConfig = null;
+
+async function fetchGoogleOAuthConfig() {
+    if (__googleOAuthConfig !== null) return __googleOAuthConfig;
+    try {
+        const resp = await fetch(`${API_BASE}/api/auth/google/config`);
+        if (resp.ok) {
+            __googleOAuthConfig = await resp.json();
+            return __googleOAuthConfig;
+        }
+    } catch {
+        // Fallback safely if endpoint unreachable
+    }
+    return { configured: false, client_id: "" };
+}
+
+function renderGoogleLogoSVG() {
+    return `<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+    </svg>`;
+}
+
+function renderGoogleAuthBlock(containerId, label = "Continue with Google (Gmail)") {
+    return `
+        <div class="auth-divider"><span>OR SIGN IN VIA GMAIL WEB</span></div>
+        <div id="${containerId}">
+            <div id="${containerId}_gsi" style="display:flex;justify-content:center;"></div>
+            <button type="button" id="${containerId}_btn" class="google-btn">
+                ${renderGoogleLogoSVG()}
+                <span>${escapeHTML(label)}</span>
+            </button>
+            <div class="gmail-web-row">
+                <span id="${containerId}_status">Google OAuth 2.0 Web Sign-In</span>
+                <a href="https://mail.google.com" target="_blank" rel="noopener noreferrer">Open Gmail Web ↗</a>
+            </div>
+        </div>
+    `;
+}
+
+async function initGoogleOAuthWidget({ containerId, msgId, portal = "member", tokenKey = "echo_user_token", redirectUrl = "/user" }) {
+    const cfg = await fetchGoogleOAuthConfig();
+    const btn = document.getElementById(`${containerId}_btn`);
+    const gsiSlot = document.getElementById(`${containerId}_gsi`);
+    const statusEl = document.getElementById(`${containerId}_status`);
+    if (!btn) return;
+
+    const showMsg = (text, tone = "red") => {
+        const msgEl = document.getElementById(msgId);
+        if (!msgEl) return;
+        msgEl.style.marginTop = "12px";
+        msgEl.innerHTML = `<div class="badge badge-${tone}" style="width:100%;padding:9px 12px;border-radius:8px;white-space:normal;text-align:left;">${escapeHTML(text)}</div>`;
+    };
+
+    const handleCredential = async (response) => {
+        if (!response || !response.credential) {
+            showMsg("Google Sign-In did not return a credential.");
+            return;
+        }
+        try {
+            const resp = await fetch(`${API_BASE}/api/auth/google`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: response.credential, portal }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(data.detail || "Google sign-in failed.");
+            localStorage.setItem(tokenKey, data.token);
+            window.location.href = redirectUrl;
+        } catch (err) {
+            showMsg(err.message);
+        }
+    };
+
+    if (!cfg.configured || !cfg.client_id) {
+        if (statusEl) statusEl.textContent = "Google Client ID needed for 1-click OAuth";
+        btn.onclick = () => showGoogleSetupModal(portal);
+        return;
+    }
+
+    if (statusEl) statusEl.textContent = "Google OAuth active — Gmail verified";
+
+    const tryInitGSI = (attempt = 0) => {
+        if (window.google && window.google.accounts && window.google.accounts.id) {
+            window.google.accounts.id.initialize({
+                client_id: cfg.client_id,
+                callback: handleCredential,
+                ux_mode: "popup",
+            });
+            if (gsiSlot) {
+                gsiSlot.innerHTML = "";
+                window.google.accounts.id.renderButton(gsiSlot, {
+                    theme: "filled_blue",
+                    size: "large",
+                    shape: "rectangular",
+                    text: "continue_with",
+                    width: Math.min(360, gsiSlot.parentElement?.clientWidth || 340),
+                });
+                btn.style.display = "none";
+            }
+            btn.onclick = () => window.google.accounts.id.prompt();
+            return;
+        }
+        if (attempt < 15) {
+            setTimeout(() => tryInitGSI(attempt + 1), 200);
+        } else {
+            btn.onclick = () => showMsg("Could not load Google Sign-In script (https://accounts.google.com/gsi/client). Check internet access or use Gmail + Password login.", "amber");
+        }
+    };
+    tryInitGSI(0);
+}
+
+function showGoogleSetupModal(portal = "member") {
+    const existing = document.getElementById("googleSetupModal");
+    if (existing) existing.remove();
+    const origin = window.location.origin;
+    const modal = document.createElement("div");
+    modal.id = "googleSetupModal";
+    modal.className = "modal-backdrop";
+    modal.innerHTML = `
+        <div class="modal-card" style="max-width:560px;height:auto;max-height:88vh;overflow-y:auto;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h2 style="font-size:17px;margin:0;display:flex;align-items:center;gap:8px;">
+                    ${renderGoogleLogoSVG()} Enable Gmail Web (Google OAuth 2.0) Sign-In
+                </h2>
+                <button class="btn-secondary btn-sm" onclick="document.getElementById('googleSetupModal').remove()">✕ Close</button>
+            </div>
+            <p style="font-size:13px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;">
+                Echo Intelligence 360 verifies Google ID tokens cryptographically on the server using <code>google-auth</code>. To enable 1-click Gmail Web sign-in, connect your Google OAuth Web Client ID:
+            </p>
+            <div class="item-card" style="font-size:12.5px;line-height:1.6;">
+                <div><strong>1.</strong> Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Google Cloud Console → Credentials ↗</a></div>
+                <div><strong>2.</strong> Create an <strong>OAuth 2.0 Client ID</strong> (Application type: <strong>Web application</strong>).</div>
+                <div><strong>3.</strong> Add Authorized JavaScript origin: <code>${escapeHTML(origin)}</code> and <code>http://localhost:8000</code></div>
+                <div><strong>4.</strong> Paste your Client ID into <strong>Admin Console → AI &amp; Company Settings</strong> (or set <code>GOOGLE_CLIENT_ID=...</code> in <code>.env</code>) and save.</div>
+            </div>
+            <div style="display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:14px;">
+                <a class="btn-secondary btn-sm" href="https://mail.google.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open Gmail Web ↗</a>
+                <div style="display:flex;gap:8px;">
+                    ${portal !== "admin" ? `<button type="button" class="btn-primary btn-sm" onclick="document.getElementById('googleSetupModal').remove(); if(typeof setHomePortal==='function'){setHomePortal('admin');} else {window.location.href='/admin';}">Open Admin Setup →</button>` : ""}
+                    <button type="button" class="btn-secondary btn-sm" onclick="document.getElementById('googleSetupModal').remove()">Got it</button>
+                </div>
+            </div>
+        </div>
+    `;
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.remove();
+    });
+    document.body.appendChild(modal);
+}
+
+// --- CAPTCHA & Real Existing-Email OTP Helpers ---
+
+function renderCaptchaWidgetHTML(prefix) {
+    return `
+        <div class="captcha-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <label class="field-label" style="margin-bottom:0;">Security CAPTCHA</label>
+                <span class="security-pill">🔒 AES-256-GCM</span>
+            </div>
+            <div class="captcha-img-wrap">
+                <img id="${prefix}_captchaImg" alt="Security CAPTCHA Challenge" />
+                <button type="button" class="captcha-refresh-btn" title="New CAPTCHA" onclick="refreshCaptchaWidget('${prefix}')">↻</button>
+            </div>
+            <input type="hidden" id="${prefix}_captchaId" value="">
+            <input type="text" id="${prefix}_captchaInput" placeholder="Type the 5 characters shown above" autocomplete="off" maxlength="8" style="text-transform:uppercase;letter-spacing:2px;font-weight:700;">
+        </div>
+    `;
+}
+
+async function refreshCaptchaWidget(prefix) {
+    const imgEl = document.getElementById(`${prefix}_captchaImg`);
+    const idEl = document.getElementById(`${prefix}_captchaId`);
+    const inpEl = document.getElementById(`${prefix}_captchaInput`);
+    if (!imgEl || !idEl) return;
+    try {
+        const resp = await fetch(`${API_BASE}/api/auth/captcha`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        imgEl.src = data.svg_data_uri;
+        idEl.value = data.captcha_id;
+        if (inpEl) inpEl.value = "";
+    } catch {
+        // Ignore transient network errors
+    }
+}
+
+function getCaptchaPayload(prefix) {
+    return {
+        captcha_id: document.getElementById(`${prefix}_captchaId`)?.value?.trim() || "",
+        captcha_answer: document.getElementById(`${prefix}_captchaInput`)?.value?.trim() || "",
+    };
+}
+
+async function sendEmailOtpHelper({ emailInputId, captchaPrefix, purpose = "register", msgId, btnEl }) {
+    const email = document.getElementById(emailInputId)?.value?.trim() || "";
+    const msgEl = document.getElementById(msgId);
+    const { captcha_id, captcha_answer } = getCaptchaPayload(captchaPrefix);
+    const setMsg = (html, tone = "red") => {
+        if (!msgEl) return;
+        msgEl.style.marginTop = "12px";
+        msgEl.innerHTML = `<div class="badge badge-${tone}" style="width:100%;padding:9px 12px;border-radius:8px;white-space:normal;text-align:left;">${html}</div>`;
+    };
+
+    if (!email || !email.includes("@")) {
+        setMsg("Enter your real existing email address first (e.g. yourname@gmail.com).");
+        return;
+    }
+    if (!captcha_id || !captcha_answer) {
+        setMsg("Complete the Security CAPTCHA above before requesting an email code.");
+        return;
+    }
+
+    const origText = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Sending...";
+    }
+    try {
+        const resp = await fetch(`${API_BASE}/api/auth/send-otp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, purpose, captcha_id, captcha_answer }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Could not send verification code.");
+        setMsg(`6-digit verification code sent to <strong>${escapeHTML(data.email)}</strong> (valid for 10 mins). Enter it below along with the refreshed CAPTCHA.`, "green");
+    } catch (err) {
+        setMsg(escapeHTML(err.message), err.message.includes("SMTP") ? "amber" : "red");
+    } finally {
+        await refreshCaptchaWidget(captchaPrefix);
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = origText;
+        }
+    }
+}

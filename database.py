@@ -7,10 +7,13 @@ from typing import Any, Dict, List, Optional
 
 import bcrypt
 
+from crypto_utils import decrypt_text, encrypt_file_in_place, encrypt_text, hash_token, is_encrypted_file, is_encrypted_text
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.getenv("ECHO_DB_PATH", os.path.join(DATA_DIR, "echo_memory.db"))
+SENSITIVE_SETTING_KEYS = {"gemini_api_key", "llm_api_key", "smtp_password"}
 
 
 def _utc_now() -> str:
@@ -59,6 +62,8 @@ def init_db() -> None:
             department TEXT NOT NULL DEFAULT 'Engineering',
             allowed_departments TEXT NOT NULL DEFAULT '["Public"]',
             password_hash TEXT NOT NULL,
+            email_verified INTEGER NOT NULL DEFAULT 1,
+            auth_provider TEXT NOT NULL DEFAULT 'local',
             created_at TEXT NOT NULL
         );
 
@@ -68,6 +73,26 @@ def init_db() -> None:
             expires_at TEXT NOT NULL,
             created_at TEXT NOT NULL,
             FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS captcha_challenges (
+            captcha_id TEXT PRIMARY KEY,
+            answer_hmac TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS email_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            otp_hmac TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 5,
+            verified INTEGER NOT NULL DEFAULT 0,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS documents (
@@ -252,6 +277,14 @@ def init_db() -> None:
     )
     _ensure_columns(
         conn,
+        "users",
+        {
+            "email_verified": "INTEGER NOT NULL DEFAULT 1",
+            "auth_provider": "TEXT NOT NULL DEFAULT 'local'",
+        },
+    )
+    _ensure_columns(
+        conn,
         "query_logs",
         {
             "retrieval_relevance": "REAL NOT NULL DEFAULT 0.0",
@@ -266,6 +299,13 @@ def init_db() -> None:
         "ai_provider": os.getenv("AI_PROVIDER", "auto"),
         "llm_model": os.getenv("LLM_MODEL", "gemini-2.5-flash"),
         "llm_base_url": os.getenv("LLM_BASE_URL", ""),
+        "google_client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+        "google_admin_emails": os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com"),
+        "smtp_host": os.getenv("SMTP_HOST", "smtp.gmail.com"),
+        "smtp_port": os.getenv("SMTP_PORT", "587"),
+        "smtp_user": os.getenv("SMTP_USER", ""),
+        "smtp_from": os.getenv("SMTP_FROM", ""),
+        "require_email_verification": os.getenv("REQUIRE_EMAIL_VERIFICATION", "auto"),
     }
     for k, v in default_settings.items():
         cur.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)", (k, v))
@@ -295,6 +335,46 @@ def init_db() -> None:
 
     conn.commit()
     conn.close()
+    migrate_plaintext_to_encrypted()
+
+
+def migrate_plaintext_to_encrypted() -> None:
+    """Encrypts any pre-existing plaintext summaries, chat messages, secrets, and files at rest."""
+    conn = get_connection()
+    changed = False
+
+    for row in conn.execute("SELECT doc_id, filename, summary, file_path FROM documents").fetchall():
+        summary = row["summary"] or ""
+        if summary and not is_encrypted_text(summary):
+            conn.execute(
+                "UPDATE documents SET summary = ? WHERE doc_id = ?",
+                (encrypt_text(summary, context="document_text", aad=row["doc_id"]), row["doc_id"]),
+            )
+            changed = True
+        fp = row["file_path"] or ""
+        if fp and os.path.exists(fp) and not is_encrypted_file(fp):
+            encrypt_file_in_place(fp, aad=row["filename"])
+
+    for row in conn.execute("SELECT id, session_id, content FROM messages").fetchall():
+        content = row["content"] or ""
+        if content and not is_encrypted_text(content):
+            conn.execute(
+                "UPDATE messages SET content = ? WHERE id = ?",
+                (encrypt_text(content, context="chat_messages", aad=row["session_id"]), row["id"]),
+            )
+            changed = True
+
+    for row in conn.execute("SELECT key, value FROM app_settings").fetchall():
+        if row["key"] in SENSITIVE_SETTING_KEYS and row["value"] and not is_encrypted_text(row["value"]):
+            conn.execute(
+                "UPDATE app_settings SET value = ? WHERE key = ?",
+                (encrypt_text(row["value"], context="settings_secrets", aad=row["key"]), row["key"]),
+            )
+            changed = True
+
+    if changed:
+        conn.commit()
+    conn.close()
 
 
 # --- User & Session Helpers ---
@@ -317,7 +397,7 @@ def get_user(identifier: str) -> Optional[Dict[str, Any]]:
 def list_users() -> List[Dict[str, Any]]:
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, username, email, full_name, title, role, department, allowed_departments, created_at FROM users ORDER BY id"
+        "SELECT id, username, email, full_name, title, role, department, allowed_departments, email_verified, auth_provider, created_at FROM users ORDER BY id"
     ).fetchall()
     conn.close()
     result = []
@@ -337,6 +417,8 @@ def create_user(
     allowed_departments: List[str],
     password: str,
     email: str = "",
+    email_verified: int = 1,
+    auth_provider: str = "local",
 ) -> Dict[str, Any]:
     clean_uname = username.strip().lower()
     clean_email = (email or f"{clean_uname}@gmail.com").strip().lower()
@@ -344,8 +426,8 @@ def create_user(
     now = _utc_now()
     conn.execute(
         """
-        INSERT INTO users (username, email, full_name, title, role, department, allowed_departments, password_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (username, email, full_name, title, role, department, allowed_departments, password_hash, email_verified, auth_provider, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             clean_uname,
@@ -356,12 +438,31 @@ def create_user(
             department,
             json.dumps(allowed_departments),
             hash_password(password),
+            1 if email_verified else 0,
+            auth_provider,
             now,
         ),
     )
     conn.commit()
     conn.close()
     return get_user(clean_uname)  # type: ignore
+
+
+def mark_user_email_verified(identifier: str, auth_provider: Optional[str] = None) -> None:
+    ident = identifier.strip().lower()
+    conn = get_connection()
+    if auth_provider:
+        conn.execute(
+            "UPDATE users SET email_verified = 1, auth_provider = ? WHERE LOWER(username) = ? OR LOWER(email) = ?",
+            (auth_provider, ident, ident),
+        )
+    else:
+        conn.execute(
+            "UPDATE users SET email_verified = 1 WHERE LOWER(username) = ? OR LOWER(email) = ?",
+            (ident, ident),
+        )
+    conn.commit()
+    conn.close()
 
 
 def delete_user(username: str) -> bool:
@@ -390,12 +491,13 @@ def authenticate_user(username: str, password: str, require_admin: bool = False)
 
 def create_session(username: str, hours: int = 24) -> str:
     token = secrets.token_urlsafe(32)
+    token_digest = hash_token(token)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(hours=hours)
     conn = get_connection()
     conn.execute(
         "INSERT INTO sessions (token, username, expires_at, created_at) VALUES (?, ?, ?, ?)",
-        (token, username, expires.isoformat(), now.isoformat()),
+        (token_digest, username, expires.isoformat(), now.isoformat()),
     )
     conn.commit()
     conn.close()
@@ -405,8 +507,12 @@ def create_session(username: str, hours: int = 24) -> str:
 def get_session_user(token: str) -> Optional[Dict[str, Any]]:
     if not token:
         return None
+    digest = hash_token(token)
     conn = get_connection()
-    row = conn.execute("SELECT username, expires_at FROM sessions WHERE token = ?", (token,)).fetchone()
+    row = conn.execute(
+        "SELECT username, expires_at FROM sessions WHERE token = ? OR token = ?",
+        (digest, token),
+    ).fetchone()
     conn.close()
     if not row:
         return None
@@ -421,27 +527,39 @@ def get_session_user(token: str) -> Optional[Dict[str, Any]]:
 
 
 def delete_session(token: str) -> None:
+    digest = hash_token(token)
     conn = get_connection()
-    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    conn.execute("DELETE FROM sessions WHERE token = ? OR token = ?", (digest, token))
     conn.commit()
     conn.close()
 
 
-# --- Settings Helpers ---
+# --- Settings Helpers (with AES-256-GCM Secret Encryption) ---
 
 def get_all_settings() -> Dict[str, str]:
     conn = get_connection()
     rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
     conn.close()
-    return {r["key"]: r["value"] for r in rows}
+    out: Dict[str, str] = {}
+    for r in rows:
+        k, v = r["key"], r["value"]
+        if k in SENSITIVE_SETTING_KEYS and v:
+            try:
+                out[k] = decrypt_text(v, context="settings_secrets", aad=k)
+            except Exception:
+                out[k] = ""
+        else:
+            out[k] = v
+    return out
 
 
 def update_settings(updates: Dict[str, str]) -> Dict[str, str]:
     conn = get_connection()
     for k, v in updates.items():
+        stored = encrypt_text(v, context="settings_secrets", aad=k) if (k in SENSITIVE_SETTING_KEYS and v) else v
         conn.execute(
             "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (k, v),
+            (k, stored),
         )
     conn.commit()
     conn.close()
@@ -451,6 +569,7 @@ def update_settings(updates: Dict[str, str]) -> Dict[str, str]:
 # --- Documents, Decision DNA, Evidence Graph, Conflicts, Echo Radar ---
 
 def save_document_record(record: Dict[str, Any]) -> None:
+    encrypted_summary = encrypt_text(record["summary"], context="document_text", aad=record["doc_id"])
     conn = get_connection()
     conn.execute(
         """
@@ -469,7 +588,7 @@ def save_document_record(record: Dict[str, Any]) -> None:
             record["author"],
             record["doc_date"],
             record["access_level"],
-            record["summary"],
+            encrypted_summary,
             record["chunk_count"],
             record.get("file_path", ""),
             record.get("supersedes_doc_id"),
@@ -490,18 +609,27 @@ def user_can_access(access_level: str, allowed_departments: List[str]) -> bool:
     return access_level in allowed_departments
 
 
+def _decode_doc_row(row: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(row)
+    try:
+        d["summary"] = decrypt_text(d.get("summary", ""), context="document_text", aad=d["doc_id"])
+    except Exception:
+        pass
+    return d
+
+
 def list_documents(allowed_departments: List[str]) -> List[Dict[str, Any]]:
     conn = get_connection()
     rows = conn.execute("SELECT * FROM documents ORDER BY doc_date DESC, created_at DESC").fetchall()
     conn.close()
-    return [dict(r) for r in rows if user_can_access(r["access_level"], allowed_departments)]
+    return [_decode_doc_row(r) for r in rows if user_can_access(r["access_level"], allowed_departments)]
 
 
 def get_document(doc_id: str) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     row = conn.execute("SELECT * FROM documents WHERE doc_id = ?", (doc_id,)).fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _decode_doc_row(row) if row else None
 
 
 def delete_document_record(doc_id: str) -> bool:
@@ -831,13 +959,14 @@ def add_conversation_message(
     sources: Optional[List[Dict[str, Any]]] = None,
     evaluation: Optional[Dict[str, Any]] = None,
 ) -> None:
+    encrypted_content = encrypt_text(content, context="chat_messages", aad=session_id)
     conn = get_connection()
     conn.execute(
         """
         INSERT INTO messages (session_id, role, content, sources_json, eval_json, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (session_id, role, content, json.dumps(sources or []), json.dumps(evaluation or {}), _utc_now()),
+        (session_id, role, encrypted_content, json.dumps(sources or []), json.dumps(evaluation or {}), _utc_now()),
     )
     conn.execute("UPDATE conversations SET updated_at = ? WHERE session_id = ?", (_utc_now(), session_id))
     conn.commit()
@@ -851,16 +980,60 @@ def get_conversation_history(session_id: str, limit: int = 10) -> List[Dict[str,
         (session_id, limit),
     ).fetchall()
     conn.close()
-    return [
-        {
-            "role": r["role"],
-            "content": r["content"],
-            "sources": json.loads(r["sources_json"]),
-            "evaluation": json.loads(r["eval_json"]),
-            "created_at": r["created_at"],
-        }
-        for r in reversed(rows)
-    ]
+    history = []
+    for r in reversed(rows):
+        msg_text = r["content"]
+        try:
+            msg_text = decrypt_text(msg_text, context="chat_messages", aad=session_id)
+        except Exception:
+            pass
+        history.append(
+            {
+                "role": r["role"],
+                "content": msg_text,
+                "sources": json.loads(r["sources_json"]),
+                "evaluation": json.loads(r["eval_json"]),
+                "created_at": r["created_at"],
+            }
+        )
+    return history
+
+
+def get_security_telemetry() -> Dict[str, Any]:
+    """Returns real-time encryption, session hashing, CAPTCHA, and email verification telemetry."""
+    conn = get_connection()
+    doc_rows = conn.execute("SELECT doc_id, summary, file_path FROM documents").fetchall()
+    msg_rows = conn.execute("SELECT content FROM messages").fetchall()
+    setting_rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+    verified_users = conn.execute("SELECT COUNT(*) FROM users WHERE email_verified = 1").fetchone()[0]
+    total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    active_sessions = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+    captchas_issued = conn.execute("SELECT COUNT(*) FROM captcha_challenges").fetchone()[0]
+    otps_issued = conn.execute("SELECT COUNT(*) FROM email_otps").fetchone()[0]
+    conn.close()
+
+    encrypted_docs = sum(1 for r in doc_rows if is_encrypted_text(r["summary"] or ""))
+    encrypted_files = sum(1 for r in doc_rows if r["file_path"] and is_encrypted_file(r["file_path"]))
+    encrypted_msgs = sum(1 for r in msg_rows if is_encrypted_text(r["content"] or ""))
+    encrypted_secrets = sum(
+        1 for r in setting_rows if r["key"] in SENSITIVE_SETTING_KEYS and is_encrypted_text(r["value"] or "")
+    )
+    return {
+        "cipher": "AES-256-GCM (HKDF-SHA256)",
+        "password_kdf": "bcrypt (per-user salted)",
+        "session_hashing": "SHA-256 bearer digest",
+        "encrypted_doc_summaries": encrypted_docs,
+        "total_docs": len(doc_rows),
+        "encrypted_disk_files": encrypted_files,
+        "encrypted_chat_messages": encrypted_msgs,
+        "total_chat_messages": len(msg_rows),
+        "encrypted_secrets": encrypted_secrets,
+        "verified_users": verified_users,
+        "total_users": total_users,
+        "active_sessions": active_sessions,
+        "captchas_issued": captchas_issued,
+        "email_otps_issued": otps_issued,
+    }
 
 
 def list_user_conversations(username: str, limit: int = 15) -> List[Dict[str, Any]]:

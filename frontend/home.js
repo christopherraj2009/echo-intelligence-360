@@ -91,20 +91,22 @@ function renderHomePortal() {
                                 <label class="field-label">Employee Gmail (or Username)</label>
                                 <input type="email" id="homeEmpEmail" placeholder="name@gmail.com" autocomplete="email">
                             </div>
-                            <div style="margin-bottom:16px;">
+                            <div style="margin-bottom:12px;">
                                 <label class="field-label">Password</label>
                                 <div class="password-wrap">
-                                    <input type="password" id="homeEmpPass" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitHomeEmployeeLogin()">
+                                    <input type="password" id="homeEmpPass" placeholder="Enter your password" autocomplete="current-password">
                                     <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeEmpPass', this)">👁</button>
                                 </div>
                             </div>
+                            ${renderCaptchaWidgetHTML("homeEmp")}
                             <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitHomeEmployeeLogin()">
                                 Open Employee Workspace →
                             </button>
+                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google (Gmail)")}
                             ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Continue active employee session →</a></div>` : ""}
                         ` : `
                             <div style="margin-bottom:10px;">
-                                <label class="field-label">Gmail Address</label>
+                                <label class="field-label">Original Existing Email ID (for Verification)</label>
                                 <input type="email" id="homeRegEmail" placeholder="yourname@gmail.com">
                             </div>
                             <div class="grid-2" style="gap:10px;margin-bottom:10px;">
@@ -122,16 +124,27 @@ function renderHomePortal() {
                                     </select>
                                 </div>
                             </div>
-                            <div style="margin-bottom:14px;">
+                            <div style="margin-bottom:10px;">
                                 <label class="field-label">Password</label>
                                 <div class="password-wrap">
-                                    <input type="password" id="homeRegPass" placeholder="Min 4 characters" onkeydown="if(event.key==='Enter') submitHomeRegister()">
+                                    <input type="password" id="homeRegPass" placeholder="Min 4 characters">
                                     <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeRegPass', this)">👁</button>
                                 </div>
                             </div>
+                            ${renderCaptchaWidgetHTML("homeReg")}
+                            <div class="otp-row">
+                                <div>
+                                    <label class="field-label">Email Verification OTP (6 digits)</label>
+                                    <input type="text" id="homeRegOtp" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
+                                </div>
+                                <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'homeRegEmail', captchaPrefix:'homeReg', purpose:'register', msgId:'homeEmpMsg', btnEl:this})">
+                                    ✉ Send OTP
+                                </button>
+                            </div>
                             <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitHomeRegister()">
-                                Register & Open Workspace →
+                                Verify &amp; Open Workspace →
                             </button>
+                            ${renderGoogleAuthBlock("homeRegGoogle", "Sign up instantly with Google (Gmail)")}
                         `}
                         <div id="homeEmpMsg"></div>
                     ` : `
@@ -139,16 +152,18 @@ function renderHomePortal() {
                             <label class="field-label">Administrator Gmail (or Username)</label>
                             <input type="email" id="homeAdminEmail" placeholder="admin@gmail.com" autocomplete="email">
                         </div>
-                        <div style="margin-bottom:16px;">
+                        <div style="margin-bottom:12px;">
                             <label class="field-label">Administrator Password</label>
                             <div class="password-wrap">
-                                <input type="password" id="homeAdminPass" placeholder="Enter admin password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitHomeAdminLogin()">
+                                <input type="password" id="homeAdminPass" placeholder="Enter admin password" autocomplete="current-password">
                                 <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeAdminPass', this)">👁</button>
                             </div>
                         </div>
+                        ${renderCaptchaWidgetHTML("homeAdm")}
                         <button class="btn-primary btn-admin-cta" style="width:100%;padding:12px;" onclick="submitHomeAdminLogin()">
                             Open Admin Console →
                         </button>
+                        ${renderGoogleAuthBlock("homeAdminGoogle", "Continue with Admin Google (Gmail)")}
                         <div id="homeAdminMsg"></div>
                         ${hasAdmin ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/admin">Continue active admin session →</a></div>` : ""}
                     `}
@@ -156,22 +171,52 @@ function renderHomePortal() {
             </div>
         </div>
     `;
+
+    if (isAdmin) {
+        refreshCaptchaWidget("homeAdm");
+        initGoogleOAuthWidget({
+            containerId: "homeAdminGoogle",
+            msgId: "homeAdminMsg",
+            portal: "admin",
+            tokenKey: "echo_admin_token",
+            redirectUrl: "/admin",
+        });
+    } else if (isReg) {
+        refreshCaptchaWidget("homeReg");
+        initGoogleOAuthWidget({
+            containerId: "homeRegGoogle",
+            msgId: "homeEmpMsg",
+            portal: "member",
+            tokenKey: "echo_user_token",
+            redirectUrl: "/user",
+        });
+    } else {
+        refreshCaptchaWidget("homeEmp");
+        initGoogleOAuthWidget({
+            containerId: "homeEmpGoogle",
+            msgId: "homeEmpMsg",
+            portal: "member",
+            tokenKey: "echo_user_token",
+            redirectUrl: "/user",
+        });
+    }
 }
 
 async function submitHomeEmployeeLogin() {
     const email = document.getElementById("homeEmpEmail").value.trim();
     const password = document.getElementById("homeEmpPass").value;
+    const { captcha_id, captcha_answer } = getCaptchaPayload("homeEmp");
     const msgEl = document.getElementById("homeEmpMsg");
-    if (!email || !password) {
+    if (!email || !password || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Please enter your employee email and password.</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email, password, and Security CAPTCHA code.</div>`;
         return;
     }
     try {
         const resp = await fetch(`${API_BASE}/api/auth/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: email, password, portal: "member" }),
+            body: JSON.stringify({ username: email, password, portal: "member", captcha_id, captcha_answer }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.detail || "Invalid credentials.");
@@ -180,6 +225,7 @@ async function submitHomeEmployeeLogin() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("homeEmp");
     }
 }
 
@@ -188,17 +234,19 @@ async function submitHomeRegister() {
     const full_name = document.getElementById("homeRegName").value.trim();
     const department = document.getElementById("homeRegDept").value;
     const password = document.getElementById("homeRegPass").value;
+    const otp_code = document.getElementById("homeRegOtp")?.value?.trim() || "";
+    const { captcha_id, captcha_answer } = getCaptchaPayload("homeReg");
     const msgEl = document.getElementById("homeEmpMsg");
-    if (!email || !full_name || password.length < 4) {
+    if (!email || !full_name || password.length < 4 || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter a valid Gmail, your name, and password (min 4 chars).</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email, name, password (min 4 chars), and CAPTCHA code.</div>`;
         return;
     }
     try {
         const resp = await fetch(`${API_BASE}/api/auth/register`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, full_name, department, password }),
+            body: JSON.stringify({ email, full_name, department, password, otp_code: otp_code || null, captcha_id, captcha_answer }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.detail || "Registration failed.");
@@ -207,23 +255,25 @@ async function submitHomeRegister() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("homeReg");
     }
 }
 
 async function submitHomeAdminLogin() {
     const email = document.getElementById("homeAdminEmail").value.trim();
     const password = document.getElementById("homeAdminPass").value;
+    const { captcha_id, captcha_answer } = getCaptchaPayload("homeAdm");
     const msgEl = document.getElementById("homeAdminMsg");
-    if (!email || !password) {
+    if (!email || !password || !captcha_answer) {
         msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Please enter your administrator email and password.</div>`;
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter administrator email, password, and Security CAPTCHA code.</div>`;
         return;
     }
     try {
         const resp = await fetch(`${API_BASE}/api/admin/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: email, password, portal: "admin" }),
+            body: JSON.stringify({ username: email, password, portal: "admin", captcha_id, captcha_answer }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.detail || "Invalid administrator credentials.");
@@ -232,5 +282,6 @@ async function submitHomeAdminLogin() {
     } catch (err) {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
+        refreshCaptchaWidget("homeAdm");
     }
 }
