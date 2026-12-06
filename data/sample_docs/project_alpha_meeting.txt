@@ -1,0 +1,12 @@
+
+PROJECT ALPHA - MEETING NOTES
+
+Date: 2026-05-12
+
+The team decided to postpone the database
+migration until load testing results were reviewed.
+
+Priya will prepare a migration risk report.
+
+Rollback planning must be completed before
+any production database migration.

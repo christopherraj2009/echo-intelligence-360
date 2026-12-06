@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: echo-enterprise-memory
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: CHROMA_PATH
+        value: /app/chroma_db
+      - key: ECHO_DB_PATH
+        value: /app/data/echo_memory.db
+      - key: AI_PROVIDER
+        value: auto
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
