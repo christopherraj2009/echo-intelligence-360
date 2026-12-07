@@ -1,6 +1,7 @@
 const homeState = {
     portal: "employee", // 'employee' | 'admin'
-    employeeTab: "signin", // 'signin' | 'register'
+    employeeTab: "signin", // 'signin' | 'otp'
+    adminTab: "signin", // 'signin' | 'otp'
 };
 
 window.onload = () => {
@@ -17,9 +18,15 @@ function switchHomeUserTab(mode) {
     renderHomePortal();
 }
 
+function switchHomeAdminTab(mode) {
+    homeState.adminTab = mode;
+    renderHomePortal();
+}
+
 function renderHomePortal() {
     const isAdmin = homeState.portal === "admin";
-    const isReg = !isAdmin && homeState.employeeTab === "register";
+    const isEmpOtp = !isAdmin && homeState.employeeTab === "otp";
+    const isAdmOtp = isAdmin && homeState.adminTab === "otp";
     const hasUser = Boolean(localStorage.getItem("echo_user_token"));
     const hasAdmin = Boolean(localStorage.getItem("echo_admin_token"));
 
@@ -82,11 +89,24 @@ function renderHomePortal() {
 
                     ${!isAdmin ? `
                         <div class="auth-tabs" style="margin:12px 0 14px;">
-                            <button type="button" class="auth-tab ${!isReg ? "active" : ""}" onclick="switchHomeUserTab('signin')">Sign In</button>
-                            <button type="button" class="auth-tab ${isReg ? "active" : ""}" onclick="switchHomeUserTab('register')">Create Gmail Account</button>
+                            <button type="button" class="auth-tab ${!isEmpOtp ? "active" : ""}" onclick="switchHomeUserTab('signin')">Sign In</button>
+                            <button type="button" class="auth-tab ${isEmpOtp ? "active" : ""}" onclick="switchHomeUserTab('otp')">Email OTP</button>
                         </div>
 
-                        ${!isReg ? `
+                        ${isEmpOtp ? `
+                            ${renderOtpLoginPaneHTML({
+                                prefix: "homeEmpOtp",
+                                emailId: "homeEmpOtpEmail",
+                                otpId: "homeEmpOtpCode",
+                                msgId: "homeEmpMsg",
+                                portal: "member",
+                                tokenKey: "echo_user_token",
+                                redirectUrl: "/user",
+                                btnLabel: "Verify OTP & Open Workspace →",
+                            })}
+                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google (Gmail)")}
+                            ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Continue active employee session →</a></div>` : ""}
+                        ` : `
                             <div style="margin-bottom:12px;">
                                 <label class="field-label">Employee Gmail (or Username)</label>
                                 <input type="email" id="homeEmpEmail" placeholder="name@gmail.com" autocomplete="email">
@@ -104,65 +124,45 @@ function renderHomePortal() {
                             </button>
                             ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google (Gmail)")}
                             ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Continue active employee session →</a></div>` : ""}
-                        ` : `
-                            <div style="margin-bottom:10px;">
-                                <label class="field-label">Original Existing Email ID (for Verification)</label>
-                                <input type="email" id="homeRegEmail" placeholder="yourname@gmail.com">
-                            </div>
-                            <div class="grid-2" style="gap:10px;margin-bottom:10px;">
-                                <div>
-                                    <label class="field-label">Full Name</label>
-                                    <input type="text" id="homeRegName" placeholder="Full Name">
-                                </div>
-                                <div>
-                                    <label class="field-label">Department</label>
-                                    <select id="homeRegDept">
-                                        <option>Engineering</option>
-                                        <option>Product</option>
-                                        <option>Security</option>
-                                        <option>Finance</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div style="margin-bottom:10px;">
-                                <label class="field-label">Password</label>
-                                <div class="password-wrap">
-                                    <input type="password" id="homeRegPass" placeholder="Min 4 characters">
-                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeRegPass', this)">👁</button>
-                                </div>
-                            </div>
-                            ${renderCaptchaWidgetHTML("homeReg")}
-                            <div class="otp-row">
-                                <div>
-                                    <label class="field-label">Email Verification OTP (6 digits)</label>
-                                    <input type="text" id="homeRegOtp" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
-                                </div>
-                                <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'homeRegEmail', captchaPrefix:'homeReg', purpose:'register', msgId:'homeEmpMsg', btnEl:this})">
-                                    ✉ Send OTP
-                                </button>
-                            </div>
-                            <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitHomeRegister()">
-                                Verify &amp; Open Workspace →
-                            </button>
-                            ${renderGoogleAuthBlock("homeRegGoogle", "Sign up instantly with Google (Gmail)")}
                         `}
                         <div id="homeEmpMsg"></div>
                     ` : `
-                        <div style="margin:14px 0 12px;">
-                            <label class="field-label">Administrator Gmail (or Username)</label>
-                            <input type="email" id="homeAdminEmail" placeholder="admin@gmail.com" autocomplete="email">
+                        <div class="auth-tabs" style="margin:12px 0 14px;">
+                            <button type="button" class="auth-tab ${!isAdmOtp ? "active" : ""}" onclick="switchHomeAdminTab('signin')">Password</button>
+                            <button type="button" class="auth-tab ${isAdmOtp ? "active" : ""}" onclick="switchHomeAdminTab('otp')">Email OTP</button>
                         </div>
-                        <div style="margin-bottom:12px;">
-                            <label class="field-label">Administrator Password</label>
-                            <div class="password-wrap">
-                                <input type="password" id="homeAdminPass" placeholder="Enter admin password" autocomplete="current-password">
-                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeAdminPass', this)">👁</button>
+
+                        ${isAdmOtp ? `
+                            ${renderOtpLoginPaneHTML({
+                                prefix: "homeAdmOtp",
+                                emailId: "homeAdmOtpEmail",
+                                otpId: "homeAdmOtpCode",
+                                msgId: "homeAdminMsg",
+                                portal: "admin",
+                                tokenKey: "echo_admin_token",
+                                redirectUrl: "/admin",
+                                btnClass: "btn-primary btn-admin-cta",
+                                btnLabel: "Verify OTP & Open Admin Console →",
+                                emailLabel: "Administrator Gmail (or Email)",
+                                emailPlaceholder: "admin@gmail.com",
+                            })}
+                        ` : `
+                            <div style="margin:14px 0 12px;">
+                                <label class="field-label">Administrator Gmail (or Username)</label>
+                                <input type="email" id="homeAdminEmail" placeholder="admin@gmail.com" autocomplete="email">
                             </div>
-                        </div>
-                        ${renderCaptchaWidgetHTML("homeAdm")}
-                        <button class="btn-primary btn-admin-cta" style="width:100%;padding:12px;" onclick="submitHomeAdminLogin()">
-                            Open Admin Console →
-                        </button>
+                            <div style="margin-bottom:12px;">
+                                <label class="field-label">Administrator Password</label>
+                                <div class="password-wrap">
+                                    <input type="password" id="homeAdminPass" placeholder="Enter admin password" autocomplete="current-password">
+                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeAdminPass', this)">👁</button>
+                                </div>
+                            </div>
+                            ${renderCaptchaWidgetHTML("homeAdm")}
+                            <button class="btn-primary btn-admin-cta" style="width:100%;padding:12px;" onclick="submitHomeAdminLogin()">
+                                Open Admin Console →
+                            </button>
+                        `}
                         ${renderGoogleAuthBlock("homeAdminGoogle", "Continue with Admin Google (Gmail)")}
                         <div id="homeAdminMsg"></div>
                         ${hasAdmin ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/admin">Continue active admin session →</a></div>` : ""}
@@ -173,7 +173,7 @@ function renderHomePortal() {
     `;
 
     if (isAdmin) {
-        refreshCaptchaWidget("homeAdm");
+        refreshCaptchaWidget(isAdmOtp ? "homeAdmOtp" : "homeAdm");
         initGoogleOAuthWidget({
             containerId: "homeAdminGoogle",
             msgId: "homeAdminMsg",
@@ -181,17 +181,8 @@ function renderHomePortal() {
             tokenKey: "echo_admin_token",
             redirectUrl: "/admin",
         });
-    } else if (isReg) {
-        refreshCaptchaWidget("homeReg");
-        initGoogleOAuthWidget({
-            containerId: "homeRegGoogle",
-            msgId: "homeEmpMsg",
-            portal: "member",
-            tokenKey: "echo_user_token",
-            redirectUrl: "/user",
-        });
     } else {
-        refreshCaptchaWidget("homeEmp");
+        refreshCaptchaWidget(isEmpOtp ? "homeEmpOtp" : "homeEmp");
         initGoogleOAuthWidget({
             containerId: "homeEmpGoogle",
             msgId: "homeEmpMsg",
@@ -226,36 +217,6 @@ async function submitHomeEmployeeLogin() {
         msgEl.style.marginTop = "12px";
         msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
         refreshCaptchaWidget("homeEmp");
-    }
-}
-
-async function submitHomeRegister() {
-    const email = document.getElementById("homeRegEmail").value.trim();
-    const full_name = document.getElementById("homeRegName").value.trim();
-    const department = document.getElementById("homeRegDept").value;
-    const password = document.getElementById("homeRegPass").value;
-    const otp_code = document.getElementById("homeRegOtp")?.value?.trim() || "";
-    const { captcha_id, captcha_answer } = getCaptchaPayload("homeReg");
-    const msgEl = document.getElementById("homeEmpMsg");
-    if (!email || !full_name || password.length < 4 || !captcha_answer) {
-        msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email, name, password (min 4 chars), and CAPTCHA code.</div>`;
-        return;
-    }
-    try {
-        const resp = await fetch(`${API_BASE}/api/auth/register`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, full_name, department, password, otp_code: otp_code || null, captcha_id, captcha_answer }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(data.detail || "Registration failed.");
-        localStorage.setItem("echo_user_token", data.token);
-        window.location.href = "/user";
-    } catch (err) {
-        msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
-        refreshCaptchaWidget("homeReg");
     }
 }
 

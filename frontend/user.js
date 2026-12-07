@@ -81,8 +81,8 @@ function renderUserLogin(message = "") {
                     </div>
 
                     <div class="auth-tabs">
-                        <button type="button" class="auth-tab active" id="tabSignIn" onclick="switchAuthTab('signin')">Sign in with Gmail</button>
-                        <button type="button" class="auth-tab" id="tabRegister" onclick="switchAuthTab('register')">Create Gmail Account</button>
+                        <button type="button" class="auth-tab active" id="tabSignIn" onclick="switchAuthTab('signin')">Sign In</button>
+                        <button type="button" class="auth-tab" id="tabOtpLogin" onclick="switchAuthTab('otp')">Email OTP</button>
                     </div>
 
                     <div id="authSignInPane">
@@ -106,46 +106,17 @@ function renderUserLogin(message = "") {
                         </button>
                     </div>
 
-                    <div id="authRegisterPane" style="display:none;">
-                        <div style="margin-bottom:11px;">
-                            <label class="field-label">Original Existing Email ID (for Verification)</label>
-                            <input type="email" id="regEmail" placeholder="yourname@gmail.com" autocomplete="email">
-                        </div>
-                        <div class="grid-2" style="gap:10px;margin-bottom:11px;">
-                            <div>
-                                <label class="field-label">Full Name</label>
-                                <input type="text" id="regName" placeholder="Full Name">
-                            </div>
-                            <div>
-                                <label class="field-label">Department</label>
-                                <select id="regDept">
-                                    <option>Engineering</option>
-                                    <option>Product</option>
-                                    <option>Security</option>
-                                    <option>Finance</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div style="margin-bottom:12px;">
-                            <label class="field-label">Create Password</label>
-                            <div class="password-wrap">
-                                <input type="password" id="regPass" placeholder="Min 4 characters">
-                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('regPass', this)">👁</button>
-                            </div>
-                        </div>
-                        ${renderCaptchaWidgetHTML("userReg")}
-                        <div class="otp-row">
-                            <div>
-                                <label class="field-label">Email Verification OTP (6 digits)</label>
-                                <input type="text" id="regOtp" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
-                            </div>
-                            <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'regEmail', captchaPrefix:'userReg', purpose:'register', msgId:'loginMsg', btnEl:this})">
-                                ✉ Send OTP
-                            </button>
-                        </div>
-                        <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitUserRegister()">
-                            Verify &amp; Sign In
-                        </button>
+                    <div id="authOtpLoginPane" style="display:none;">
+                        ${renderOtpLoginPaneHTML({
+                            prefix: "userOtpLogin",
+                            emailId: "loginOtpEmail",
+                            otpId: "loginOtpCode",
+                            msgId: "loginMsg",
+                            portal: "member",
+                            tokenKey: USER_TOKEN_KEY,
+                            onSuccessFn: "onUserOtpLoginSuccess",
+                            btnLabel: "Verify OTP & Sign In",
+                        })}
                     </div>
 
                     <div id="loginMsg"${message ? ` style="margin-top:12px;"` : ""}>
@@ -162,7 +133,7 @@ function renderUserLogin(message = "") {
         </div>
     `;
     refreshCaptchaWidget("userLogin");
-    refreshCaptchaWidget("userReg");
+    refreshCaptchaWidget("userOtpLogin");
     initGoogleOAuthWidget({
         containerId: "userGoogleAuth",
         msgId: "loginMsg",
@@ -173,44 +144,20 @@ function renderUserLogin(message = "") {
 }
 
 function switchAuthTab(mode) {
-    const isReg = mode === "register";
-    document.getElementById("authSignInPane").style.display = isReg ? "none" : "block";
-    document.getElementById("authRegisterPane").style.display = isReg ? "block" : "none";
-    document.getElementById("tabSignIn").classList.toggle("active", !isReg);
-    document.getElementById("tabRegister").classList.toggle("active", isReg);
+    const isOtp = mode === "otp";
+    document.getElementById("authSignInPane").style.display = isOtp ? "none" : "block";
+    document.getElementById("authOtpLoginPane").style.display = isOtp ? "block" : "none";
+    document.getElementById("tabSignIn").classList.toggle("active", !isOtp);
+    document.getElementById("tabOtpLogin").classList.toggle("active", isOtp);
     const msgEl = document.getElementById("loginMsg");
     if (msgEl) { msgEl.innerHTML = ""; msgEl.style.marginTop = "0"; }
 }
 
-async function submitUserRegister() {
-    const email = document.getElementById("regEmail").value.trim();
-    const full_name = document.getElementById("regName").value.trim();
-    const department = document.getElementById("regDept").value;
-    const password = document.getElementById("regPass").value;
-    const otp_code = document.getElementById("regOtp")?.value?.trim() || "";
-    const { captcha_id, captcha_answer } = getCaptchaPayload("userReg");
-    const msgEl = document.getElementById("loginMsg");
-    if (!email || !full_name || password.length < 4 || !captcha_answer) {
-        msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">Enter your email, name, password (min 4 chars), and CAPTCHA code.</div>`;
-        return;
-    }
-    try {
-        const res = await apiRequest("/api/auth/register", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, full_name, department, password, otp_code: otp_code || null, captcha_id, captcha_answer }),
-        });
-        localStorage.setItem(USER_TOKEN_KEY, res.token);
-        userState.user = res.user;
-        userState.activeTab = "home";
-        renderUserShell();
-    } catch (err) {
-        msgEl.style.marginTop = "12px";
-        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(err.message)}</div>`;
-        refreshCaptchaWidget("userReg");
-    }
-}
+window.onUserOtpLoginSuccess = (res) => {
+    userState.user = res.user;
+    userState.activeTab = "home";
+    renderUserShell();
+};
 
 async function submitUserLogin() {
     const username = document.getElementById("loginUser").value.trim();

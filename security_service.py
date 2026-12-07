@@ -138,6 +138,8 @@ def get_smtp_config() -> Dict[str, Any]:
         port = 587
     user = (settings.get("smtp_user") or os.getenv("SMTP_USER", "")).strip()
     password = (settings.get("smtp_password") or os.getenv("SMTP_PASSWORD", "")).strip()
+    if "gmail.com" in host.lower() and len(password.replace(" ", "")) == 16:
+        password = password.replace(" ", "")
     sender = (settings.get("smtp_from") or os.getenv("SMTP_FROM", "") or user).strip()
     mode = (settings.get("require_email_verification") or os.getenv("REQUIRE_EMAIL_VERIFICATION", "auto")).strip().lower()
     if mode not in {"auto", "true", "false"}:

@@ -75,24 +75,46 @@ function renderAdminLogin(message = "") {
                         <span class="gmail-badge"><strong style="color:#ea4335;">G</strong> Admin Gmail</span>
                     </div>
 
-                    <div style="margin:22px 0 14px;">
-                        <label class="field-label">Administrator Gmail (or Username)</label>
-                        <input type="email" id="adminUser" placeholder="admin@gmail.com" autocomplete="email">
+                    <div class="auth-tabs" style="margin:16px 0 14px;">
+                        <button type="button" class="auth-tab active" id="tabAdminPass" onclick="switchAdminAuthTab('pass')">Password</button>
+                        <button type="button" class="auth-tab" id="tabAdminOtp" onclick="switchAdminAuthTab('otp')">Email OTP</button>
                     </div>
 
-                    <div style="margin-bottom:14px;">
-                        <label class="field-label">Password</label>
-                        <div class="password-wrap">
-                            <input type="password" id="adminPass" placeholder="Enter admin password" autocomplete="current-password">
-                            <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('adminPass', this)">👁</button>
+                    <div id="authAdminPassPane">
+                        <div style="margin-bottom:14px;">
+                            <label class="field-label">Administrator Gmail (or Username)</label>
+                            <input type="email" id="adminUser" placeholder="admin@gmail.com" autocomplete="email">
                         </div>
+
+                        <div style="margin-bottom:14px;">
+                            <label class="field-label">Password</label>
+                            <div class="password-wrap">
+                                <input type="password" id="adminPass" placeholder="Enter admin password" autocomplete="current-password">
+                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('adminPass', this)">👁</button>
+                            </div>
+                        </div>
+
+                        ${renderCaptchaWidgetHTML("adminLogin")}
+
+                        <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitAdminLogin()">
+                            Sign In
+                        </button>
                     </div>
 
-                    ${renderCaptchaWidgetHTML("adminLogin")}
-
-                    <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitAdminLogin()">
-                        Sign In
-                    </button>
+                    <div id="authAdminOtpPane" style="display:none;">
+                        ${renderOtpLoginPaneHTML({
+                            prefix: "adminOtpLogin",
+                            emailId: "adminOtpEmail",
+                            otpId: "adminOtpCode",
+                            msgId: "adminLoginMsg",
+                            portal: "admin",
+                            tokenKey: ADMIN_TOKEN_KEY,
+                            onSuccessFn: "onAdminOtpLoginSuccess",
+                            btnLabel: "Verify OTP & Sign In",
+                            emailLabel: "Administrator Gmail (or Email)",
+                            emailPlaceholder: "admin@gmail.com",
+                        })}
+                    </div>
 
                     ${renderGoogleAuthBlock("adminGoogleAuth", "Continue with Admin Google (Gmail)")}
 
@@ -108,6 +130,7 @@ function renderAdminLogin(message = "") {
         </div>
     `;
     refreshCaptchaWidget("adminLogin");
+    refreshCaptchaWidget("adminOtpLogin");
     initGoogleOAuthWidget({
         containerId: "adminGoogleAuth",
         msgId: "adminLoginMsg",
@@ -116,6 +139,22 @@ function renderAdminLogin(message = "") {
         redirectUrl: "/admin",
     });
 }
+
+function switchAdminAuthTab(mode) {
+    const isOtp = mode === "otp";
+    document.getElementById("authAdminPassPane").style.display = isOtp ? "none" : "block";
+    document.getElementById("authAdminOtpPane").style.display = isOtp ? "block" : "none";
+    document.getElementById("tabAdminPass").classList.toggle("active", !isOtp);
+    document.getElementById("tabAdminOtp").classList.toggle("active", isOtp);
+    const msgEl = document.getElementById("adminLoginMsg");
+    if (msgEl) { msgEl.innerHTML = ""; msgEl.style.marginTop = "0"; }
+}
+
+window.onAdminOtpLoginSuccess = (res) => {
+    adminState.user = res.user;
+    adminState.activeTab = "governance";
+    renderAdminShell();
+};
 
 async function submitAdminLogin() {
     const username = document.getElementById("adminUser").value.trim();

@@ -1143,3 +1143,83 @@ async function sendEmailOtpHelper({ emailInputId, captchaPrefix, purpose = "regi
         }
     }
 }
+
+function renderOtpLoginPaneHTML({
+    prefix,
+    emailId,
+    otpId,
+    msgId,
+    portal = "member",
+    tokenKey = "echo_user_token",
+    redirectUrl = "/user",
+    onSuccessFn = "",
+    btnLabel = "Verify & Sign In",
+    btnClass = "btn-primary",
+    emailLabel = "Registered Gmail / Email Address",
+    emailPlaceholder = "name@gmail.com",
+}) {
+    const args = JSON.stringify({ emailId, otpId, captchaPrefix: prefix, portal, msgId, tokenKey, redirectUrl, onSuccessFn }).replace(/"/g, "&quot;");
+    return `
+        <div style="margin-bottom:12px;">
+            <label class="field-label">${escapeHTML(emailLabel)}</label>
+            <input type="email" id="${emailId}" placeholder="${escapeHTML(emailPlaceholder)}" autocomplete="email">
+        </div>
+        ${renderCaptchaWidgetHTML(prefix)}
+        <div class="otp-row">
+            <div>
+                <label class="field-label">Gmail Login OTP (6 digits)</label>
+                <input type="text" id="${otpId}" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
+            </div>
+            <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'${emailId}', captchaPrefix:'${prefix}', purpose:'login', msgId:'${msgId}', btnEl:this})">
+                ✉ Send OTP
+            </button>
+        </div>
+        <button type="button" class="${btnClass}" style="width:100%;padding:12px;" onclick="submitEmailOtpLogin(${args})">
+            ${escapeHTML(btnLabel)}
+        </button>
+    `;
+}
+
+async function submitEmailOtpLogin({
+    emailId,
+    otpId,
+    captchaPrefix,
+    portal = "member",
+    msgId,
+    tokenKey = "echo_user_token",
+    redirectUrl = "/user",
+    onSuccessFn = "",
+}) {
+    const email = document.getElementById(emailId)?.value?.trim() || "";
+    const otp_code = document.getElementById(otpId)?.value?.trim() || "";
+    const { captcha_id, captcha_answer } = getCaptchaPayload(captchaPrefix);
+    const msgEl = document.getElementById(msgId);
+    const showErr = (text) => {
+        if (!msgEl) return;
+        msgEl.style.marginTop = "12px";
+        msgEl.innerHTML = `<div class="badge badge-red" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(text)}</div>`;
+    };
+
+    if (!email || !otp_code || !captcha_answer) {
+        showErr("Enter your email, the 6-digit OTP sent to your inbox, and the refreshed CAPTCHA code.");
+        return;
+    }
+    try {
+        const resp = await fetch(`${API_BASE}/api/auth/login-otp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, otp_code, portal, captcha_id, captcha_answer }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Email OTP sign-in failed.");
+        localStorage.setItem(tokenKey, data.token);
+        if (onSuccessFn && typeof window[onSuccessFn] === "function") {
+            window[onSuccessFn](data);
+        } else {
+            window.location.href = redirectUrl;
+        }
+    } catch (err) {
+        showErr(err.message);
+        refreshCaptchaWidget(captchaPrefix);
+    }
+}

@@ -298,6 +298,7 @@ def get_auth_security_config():
         "email_verification_enforced": smtp_cfg["verification_enforced"],
         "require_email_verification": smtp_cfg["require_email_verification"],
         "google_oauth_configured": bool(client_id),
+        "self_registration_enabled": False,
         "encryption_cipher": "AES-256-GCM + HKDF-SHA256",
     }
 
@@ -312,8 +313,8 @@ def send_email_verification_otp(payload: SendOtpPayload):
     if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
         raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
     clean_email = payload.email.strip().lower()
-    if payload.purpose == "register" and get_user(clean_email):
-        raise HTTPException(status_code=400, detail="An account with this email already exists. Please sign in.")
+    if payload.purpose == "register":
+        raise HTTPException(status_code=403, detail="Self-registration is disabled. Please ask an administrator to add your account.")
     if payload.purpose == "login" and not get_user(clean_email):
         raise HTTPException(status_code=404, detail="No account matches this email address.")
     try:
@@ -379,50 +380,11 @@ def admin_login(payload: LoginPayload):
 
 
 @app.post("/api/auth/register")
-def register_gmail_account(payload: RegisterPayload):
-    if not verify_captcha_challenge(payload.captcha_id, payload.captcha_answer):
-        raise HTTPException(status_code=400, detail="Invalid or expired CAPTCHA code. Please refresh and try again.")
-    clean_email = payload.email.strip().lower()
-    if not is_valid_email_address(clean_email):
-        raise HTTPException(status_code=400, detail="Please enter a valid existing email address.")
-    if get_user(clean_email):
-        raise HTTPException(status_code=400, detail="An account with this email already exists. Please sign in.")
-
-    smtp_cfg = get_smtp_config()
-    verified_flag = 0
-    if payload.otp_code and payload.otp_code.strip():
-        ok, msg = verify_email_otp(clean_email, payload.otp_code.strip(), purpose="register")
-        if not ok:
-            raise HTTPException(status_code=400, detail=msg)
-        verified_flag = 1
-    elif smtp_cfg["verification_enforced"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Email OTP verification required: click 'Send Verification Code' and enter the 6-digit code from your email.",
-        )
-
-    base_uname = "".join(c if (c.isalnum() or c in "._-") else "_" for c in clean_email.split("@", 1)[0]) or "member"
-    uname = base_uname
-    suffix = 1
-    while get_user(uname):
-        suffix += 1
-        uname = f"{base_uname}{suffix}"
-    allowed = ["Public", payload.department] if payload.department != "Public" else ["Public"]
-    user = create_user(
-        username=uname,
-        email=clean_email,
-        full_name=payload.full_name,
-        title="Team Member",
-        role="member",
-        department=payload.department,
-        allowed_departments=allowed,
-        password=payload.password,
-        email_verified=verified_flag,
-        auth_provider="email_otp" if verified_flag else "local",
+def register_gmail_account():
+    raise HTTPException(
+        status_code=403,
+        detail="Self-registration is disabled. Only administrators can add user accounts.",
     )
-    token = create_session(user["username"])
-    user.pop("password_hash", None)
-    return {"token": token, "user": user}
 
 
 @app.post("/api/auth/verify-email")
@@ -484,29 +446,26 @@ def google_oauth_login(payload: GoogleAuthPayload):
         user = get_user(email) or user
     else:
         is_allowed_admin = email in admin_emails
-        if require_adm and not is_allowed_admin:
+        if not is_allowed_admin:
             raise HTTPException(
                 status_code=403,
-                detail="This Gmail/Google account is not authorized for the Admin Console.",
+                detail="No account exists for this Google email. Please ask an administrator to add your account first.",
             )
-        base_uname = "".join(c if (c.isalnum() or c in "._-") else "_" for c in email.split("@", 1)[0]) or "member"
+        base_uname = "".join(c if (c.isalnum() or c in "._-") else "_" for c in email.split("@", 1)[0]) or "admin"
         uname = base_uname
         suffix = 1
         while get_user(uname):
             suffix += 1
             uname = f"{base_uname}{suffix}"
-        role = "admin" if is_allowed_admin else "member"
-        dept = "Executive" if role == "admin" else payload.department
-        allowed = ["*"] if role == "admin" else (["Public", dept] if dept != "Public" else ["Public"])
         full_name = (idinfo.get("name") or email.split("@", 1)[0]).strip()
         user = create_user(
             username=uname,
             email=email,
             full_name=full_name,
-            title="VP of Knowledge & Platform" if role == "admin" else "Team Member",
-            role=role,
-            department=dept,
-            allowed_departments=allowed,
+            title="VP of Knowledge & Platform",
+            role="admin",
+            department="Executive",
+            allowed_departments=["*"],
             password=secrets.token_urlsafe(24),
             email_verified=1,
             auth_provider="google",
