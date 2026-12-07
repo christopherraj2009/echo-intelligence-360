@@ -94,7 +94,7 @@
 
 ## 6. Third-Party Components & Security Disclosures (Section 7)
 
-- **Frameworks & Servers**: `fastapi`, `uvicorn`, `streamlit` (original prototype preserved in `app.py`)
+- **Frameworks & Servers**: `fastapi`, `uvicorn`
 - **Vector & Relational Storage**: `chromadb`, `numpy`, SQLite (Python stdlib), `bcrypt`
 - **Document & OCR Parsing**: `pymupdf`, `python-docx`, `pytesseract`, `Pillow`, Windows Native `Windows.Media.Ocr` fallback
 - **Optional AI & Speech SDKs**: `google-genai`, `openai`, `SpeechRecognition`, `python-dotenv`
