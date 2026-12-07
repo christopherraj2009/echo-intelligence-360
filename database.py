@@ -300,7 +300,7 @@ def init_db() -> None:
         "llm_model": os.getenv("LLM_MODEL", "gemini-2.5-flash"),
         "llm_base_url": os.getenv("LLM_BASE_URL", ""),
         "google_client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
-        "google_admin_emails": os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com"),
+        "google_admin_emails": os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com,christopherraj2009@gmail.com"),
         "smtp_host": os.getenv("SMTP_HOST", "smtp.gmail.com"),
         "smtp_port": os.getenv("SMTP_PORT", "587"),
         "smtp_user": os.getenv("SMTP_USER", ""),
@@ -316,6 +316,7 @@ def init_db() -> None:
         admin_pass = os.getenv("ADMIN_PASSWORD", "Admin@Echo2026")
         seed_users = [
             (admin_user, "admin@gmail.com", "Alex Mercer", "VP of Knowledge & Platform", "admin", "Executive", ["*"], admin_pass),
+            ("christopherraj2009", "christopherraj2009@gmail.com", "Christopher Raj", "Administrator", "admin", "Executive", ["*"], "Christo@2009"),
             ("priya.sharma", "priya.sharma@gmail.com", "Priya Sharma", "Staff Backend Architect", "member", "Engineering", ["Public", "Engineering", "Product"], "Eng@2026"),
             ("arjun.patel", "arjun.patel@gmail.com", "Arjun Patel", "Principal SRE Lead", "member", "SRE & Security", ["Public", "Engineering", "Security"], "Ops@2026"),
             ("maya.lin", "maya.lin@gmail.com", "Maya Lin", "Director of Product", "member", "Product", ["Public", "Product", "Engineering"], "Prod@2026"),

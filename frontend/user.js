@@ -38,7 +38,6 @@ function renderUserLogin(message = "") {
         <div class="auth-wrapper">
             <div class="auth-split">
                 <div class="auth-hero">
-                    ${renderHeroConstellationSVG("#60a5fa", "#a855f7")}
                     <div class="live-pill"><span class="live-dot"></span> Company Knowledge Memory</div>
                     <h1>Every decision, fix, and team insight—right when you need it.</h1>
                     <p class="lead">
@@ -46,21 +45,27 @@ function renderUserLogin(message = "") {
                     </p>
                     <div class="feature-list">
                         <div class="feature-row">
-                            <div class="feature-icon">✦</div>
+                            <div class="feature-icon">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"/></svg>
+                            </div>
                             <div>
                                 <strong style="font-size:13.5px;">Echo Radar Discovery</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Surfaces solutions other teams documented months ago before you repeat work.</div>
                             </div>
                         </div>
                         <div class="feature-row">
-                            <div class="feature-icon">🧬</div>
+                            <div class="feature-icon">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                            </div>
                             <div>
-                                <strong style="font-size:13.5px;">Decision DNA & Context</strong>
+                                <strong style="font-size:13.5px;">Decision DNA &amp; Context</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Captures why choices were made, supporting evidence, and alternatives considered.</div>
                             </div>
                         </div>
                         <div class="feature-row">
-                            <div class="feature-icon">🕸</div>
+                            <div class="feature-icon">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                            </div>
                             <div>
                                 <strong style="font-size:13.5px;">Source-Backed Answers</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Every response cites original company files scoped to your department access.</div>
@@ -70,39 +75,36 @@ function renderUserLogin(message = "") {
                 </div>
 
                 <div class="auth-card">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <div>
-                            <div class="brand-logo">ECHO<span>.</span> WORKSPACE</div>
-                            <p style="color:var(--text-secondary);font-size:12.5px;margin-top:2px;">
-                                Team Knowledge & Memory Workspace
-                            </p>
-                        </div>
-                        <span class="gmail-badge"><strong style="color:#ea4335;">G</strong> Gmail Sign-In</span>
+                    <div>
+                        <div class="brand-logo">${renderBrandMarkSVG("#3b82f6")} Echo<span>.</span> Workspace</div>
+                        <p style="color:var(--text-secondary);font-size:12.5px;margin-top:4px;">
+                            Team Knowledge &amp; Memory Workspace
+                        </p>
                     </div>
 
                     <div class="auth-tabs">
-                        <button type="button" class="auth-tab active" id="tabSignIn" onclick="switchAuthTab('signin')">Sign In</button>
+                        <button type="button" class="auth-tab active" id="tabSignIn" onclick="switchAuthTab('signin')">Password</button>
                         <button type="button" class="auth-tab" id="tabOtpLogin" onclick="switchAuthTab('otp')">Email OTP</button>
                     </div>
 
                     <div id="authSignInPane">
                         <div style="margin-bottom:14px;">
-                            <label class="field-label">Gmail Address (or Username)</label>
-                            <input type="email" id="loginUser" placeholder="name@gmail.com" autocomplete="email">
+                            <label class="field-label">Email or Username</label>
+                            <input type="email" id="loginUser" placeholder="name@company.com" autocomplete="email">
                         </div>
 
                         <div style="margin-bottom:14px;">
                             <label class="field-label">Password</label>
                             <div class="password-wrap">
                                 <input type="password" id="loginPass" placeholder="Enter your password" autocomplete="current-password">
-                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('loginPass', this)">👁</button>
+                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('loginPass', this)">${getEyeIconSVG(false)}</button>
                             </div>
                         </div>
 
                         ${renderCaptchaWidgetHTML("userLogin")}
 
-                        <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitUserLogin()">
-                            Sign in with Gmail
+                        <button class="btn-primary" style="width:100%;padding:11px;" onclick="submitUserLogin()">
+                            Sign in
                         </button>
                     </div>
 
@@ -115,7 +117,8 @@ function renderUserLogin(message = "") {
                             portal: "member",
                             tokenKey: USER_TOKEN_KEY,
                             onSuccessFn: "onUserOtpLoginSuccess",
-                            btnLabel: "Verify OTP & Sign In",
+                            btnLabel: "Verify & Sign in",
+                            emailLabel: "Work or Gmail Address",
                         })}
                     </div>
 
@@ -123,10 +126,10 @@ function renderUserLogin(message = "") {
                         ${message ? `<div class="badge badge-amber" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(message)}</div>` : ""}
                     </div>
 
-                    ${renderGoogleAuthBlock("userGoogleAuth", "Continue with Google (Gmail)")}
+                    ${renderGoogleAuthBlock("userGoogleAuth", "Continue with Google")}
 
                     <div style="text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
-                        <a class="portal-switch-link" href="/home">← Back to Echo Home (/home)</a>
+                        <a class="portal-switch-link" href="/home">← Back to Portal Selection</a>
                     </div>
                 </div>
             </div>

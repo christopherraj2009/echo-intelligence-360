@@ -34,8 +34,7 @@ function renderHomePortal() {
         <div class="auth-wrapper">
             <div class="auth-split">
                 <div class="auth-hero">
-                    ${renderHeroConstellationSVG(isAdmin ? "#fbbf24" : "#60a5fa", isAdmin ? "#f97316" : "#a855f7")}
-                    <div class="live-pill" style="${isAdmin ? "color:#fcd34d;background:rgba(245,158,11,0.12);border-color:rgba(245,158,11,0.3);" : ""}">
+                    <div class="live-pill">
                         <span class="live-dot"></span> Echo Intelligence 360
                     </div>
                     <h1>${isAdmin
@@ -43,21 +42,25 @@ function renderHomePortal() {
                         : "Every decision, fix, and team insight—right when you need it."}</h1>
                     <p class="lead">
                         ${isAdmin
-                            ? "Sign in with your administrator email to manage department clearances, audit conflicting policies, and configure AI models."
-                            : "Sign in with your Gmail account to search company memory, review Echo Radar discoveries, and trace Decision DNA."}
+                            ? "Sign in with your administrator account to manage department clearances, audit conflicting policies, and configure AI models."
+                            : "Sign in with your organization account to search company memory, review Echo Radar discoveries, and trace Decision DNA."}
                     </p>
                     <div class="feature-list">
                         <div class="feature-row">
-                            <div class="feature-icon" style="${isAdmin ? "color:#fcd34d;background:rgba(245,158,11,0.14);" : ""}">✦</div>
+                            <div class="feature-icon" style="${isAdmin ? "color:#fbbf24;" : ""}">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"/></svg>
+                            </div>
                             <div>
-                                <strong style="font-size:13.5px;">Echo Radar & Decision DNA</strong>
+                                <strong style="font-size:13.5px;">Echo Radar &amp; Decision DNA</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Surfaces past cross-team fixes and captures reasoning with source citations.</div>
                             </div>
                         </div>
                         <div class="feature-row">
-                            <div class="feature-icon" style="${isAdmin ? "color:#fcd34d;background:rgba(245,158,11,0.14);" : ""}">📄</div>
+                            <div class="feature-icon" style="${isAdmin ? "color:#fbbf24;" : ""}">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                            </div>
                             <div>
-                                <strong style="font-size:13.5px;">PDF Viewer & Tesseract OCR</strong>
+                                <strong style="font-size:13.5px;">Document Viewer &amp; OCR</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Inspect source PDFs inline, extract text from scans, and copy in one click.</div>
                             </div>
                         </div>
@@ -65,31 +68,32 @@ function renderHomePortal() {
                 </div>
 
                 <div class="auth-card ${isAdmin ? "portal-card-admin" : ""}">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
                         <div>
-                            <div class="brand-logo ${isAdmin ? "admin-brand" : ""}" style="font-size:22px;">
-                                ECHO<span>.</span> ${isAdmin ? "ADMIN" : "HOME"}
+                            <div class="brand-logo ${isAdmin ? "admin-brand" : ""}">
+                                ${renderBrandMarkSVG(isAdmin ? "#d97706" : "#3b82f6")}
+                                Echo<span>.</span> ${isAdmin ? "Admin" : "Workspace"}
                             </div>
-                            <p style="color:var(--text-secondary);font-size:12px;margin-top:2px;">
-                                Choose Employee or Admin email sign-in
+                            <p style="color:var(--text-secondary);font-size:12.5px;margin-top:4px;">
+                                ${isAdmin ? "Sign in to Governance &amp; Administration" : "Sign in to your organization workspace"}
                             </p>
                         </div>
-                        <span class="gmail-badge"><strong style="color:#ea4335;">G</strong> Email Login</span>
                     </div>
 
-                    <!-- Clean 2-Option Switch: Employee vs Admin -->
                     <div class="role-switch" role="tablist" aria-label="Select portal">
                         <button type="button" id="optEmployee" class="role-opt ${!isAdmin ? "active-emp" : ""}" onclick="setHomePortal('employee')">
-                            👤 Employee
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            Employee
                         </button>
                         <button type="button" id="optAdmin" class="role-opt ${isAdmin ? "active-adm" : ""}" onclick="setHomePortal('admin')">
-                            🛡️ Admin
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            Administrator
                         </button>
                     </div>
 
                     ${!isAdmin ? `
-                        <div class="auth-tabs" style="margin:12px 0 14px;">
-                            <button type="button" class="auth-tab ${!isEmpOtp ? "active" : ""}" onclick="switchHomeUserTab('signin')">Sign In</button>
+                        <div class="auth-tabs">
+                            <button type="button" class="auth-tab ${!isEmpOtp ? "active" : ""}" onclick="switchHomeUserTab('signin')">Password</button>
                             <button type="button" class="auth-tab ${isEmpOtp ? "active" : ""}" onclick="switchHomeUserTab('otp')">Email OTP</button>
                         </div>
 
@@ -102,32 +106,33 @@ function renderHomePortal() {
                                 portal: "member",
                                 tokenKey: "echo_user_token",
                                 redirectUrl: "/user",
-                                btnLabel: "Verify OTP & Open Workspace →",
+                                btnLabel: "Verify & Sign in",
+                                emailLabel: "Work or Gmail Address",
                             })}
-                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google (Gmail)")}
-                            ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Continue active employee session →</a></div>` : ""}
+                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google")}
+                            ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Resume active employee session</a></div>` : ""}
                         ` : `
                             <div style="margin-bottom:12px;">
-                                <label class="field-label">Employee Gmail (or Username)</label>
-                                <input type="email" id="homeEmpEmail" placeholder="name@gmail.com" autocomplete="email">
+                                <label class="field-label">Email or Username</label>
+                                <input type="email" id="homeEmpEmail" placeholder="name@company.com" autocomplete="email">
                             </div>
-                            <div style="margin-bottom:12px;">
+                            <div style="margin-bottom:14px;">
                                 <label class="field-label">Password</label>
                                 <div class="password-wrap">
                                     <input type="password" id="homeEmpPass" placeholder="Enter your password" autocomplete="current-password">
-                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeEmpPass', this)">👁</button>
+                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeEmpPass', this)">${getEyeIconSVG(false)}</button>
                                 </div>
                             </div>
                             ${renderCaptchaWidgetHTML("homeEmp")}
-                            <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitHomeEmployeeLogin()">
-                                Open Employee Workspace →
+                            <button class="btn-primary" style="width:100%;padding:11px;" onclick="submitHomeEmployeeLogin()">
+                                Sign in
                             </button>
-                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google (Gmail)")}
-                            ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Continue active employee session →</a></div>` : ""}
+                            ${renderGoogleAuthBlock("homeEmpGoogle", "Continue with Google")}
+                            ${hasUser ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/user">Resume active employee session</a></div>` : ""}
                         `}
                         <div id="homeEmpMsg"></div>
                     ` : `
-                        <div class="auth-tabs" style="margin:12px 0 14px;">
+                        <div class="auth-tabs">
                             <button type="button" class="auth-tab ${!isAdmOtp ? "active" : ""}" onclick="switchHomeAdminTab('signin')">Password</button>
                             <button type="button" class="auth-tab ${isAdmOtp ? "active" : ""}" onclick="switchHomeAdminTab('otp')">Email OTP</button>
                         </div>
@@ -142,30 +147,30 @@ function renderHomePortal() {
                                 tokenKey: "echo_admin_token",
                                 redirectUrl: "/admin",
                                 btnClass: "btn-primary btn-admin-cta",
-                                btnLabel: "Verify OTP & Open Admin Console →",
-                                emailLabel: "Administrator Gmail (or Email)",
-                                emailPlaceholder: "admin@gmail.com",
+                                btnLabel: "Verify & Sign in",
+                                emailLabel: "Administrator Email",
+                                emailPlaceholder: "admin@company.com",
                             })}
                         ` : `
-                            <div style="margin:14px 0 12px;">
-                                <label class="field-label">Administrator Gmail (or Username)</label>
-                                <input type="email" id="homeAdminEmail" placeholder="admin@gmail.com" autocomplete="email">
-                            </div>
                             <div style="margin-bottom:12px;">
-                                <label class="field-label">Administrator Password</label>
+                                <label class="field-label">Administrator Email or Username</label>
+                                <input type="email" id="homeAdminEmail" placeholder="admin@company.com" autocomplete="email">
+                            </div>
+                            <div style="margin-bottom:14px;">
+                                <label class="field-label">Password</label>
                                 <div class="password-wrap">
-                                    <input type="password" id="homeAdminPass" placeholder="Enter admin password" autocomplete="current-password">
-                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeAdminPass', this)">👁</button>
+                                    <input type="password" id="homeAdminPass" placeholder="Enter administrator password" autocomplete="current-password">
+                                    <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('homeAdminPass', this)">${getEyeIconSVG(false)}</button>
                                 </div>
                             </div>
                             ${renderCaptchaWidgetHTML("homeAdm")}
-                            <button class="btn-primary btn-admin-cta" style="width:100%;padding:12px;" onclick="submitHomeAdminLogin()">
-                                Open Admin Console →
+                            <button class="btn-primary btn-admin-cta" style="width:100%;padding:11px;" onclick="submitHomeAdminLogin()">
+                                Sign in to Admin Console
                             </button>
                         `}
-                        ${renderGoogleAuthBlock("homeAdminGoogle", "Continue with Admin Google (Gmail)")}
+                        ${renderGoogleAuthBlock("homeAdminGoogle", "Continue with Google")}
                         <div id="homeAdminMsg"></div>
-                        ${hasAdmin ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/admin">Continue active admin session →</a></div>` : ""}
+                        ${hasAdmin ? `<div style="margin-top:12px;text-align:center;"><a class="portal-switch-link" href="/admin">Resume active administrator session</a></div>` : ""}
                     `}
                 </div>
             </div>

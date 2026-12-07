@@ -190,12 +190,23 @@ function renderHamburgerShell(opts) {
     `;
 }
 
+function getEyeIconSVG(visible = false) {
+    if (visible) {
+        return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+    }
+    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+}
+
+function renderBrandMarkSVG(accent = "#3b82f6") {
+    return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-opacity="0.45"/><path d="M7.5 12h9M12 7.5v9M8.8 8.8l6.4 6.4" stroke="${accent}" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+}
+
 function togglePasswordVisibility(inputId, btn) {
     const input = document.getElementById(inputId);
     if (!input) return;
     const isHidden = input.type === "password";
     input.type = isHidden ? "text" : "password";
-    if (btn) btn.textContent = isHidden ? "🙈" : "👁";
+    if (btn) btn.innerHTML = getEyeIconSVG(isHidden);
 }
 
 function formatAnswerHTML(text) {
@@ -1063,15 +1074,20 @@ function renderCaptchaWidgetHTML(prefix) {
     return `
         <div class="captcha-box">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <label class="field-label" style="margin-bottom:0;">Security CAPTCHA</label>
-                <span class="security-pill">🔒 AES-256-GCM</span>
+                <label class="field-label" style="margin-bottom:0;">Security Verification</label>
+                <span class="security-pill">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    Protected
+                </span>
             </div>
             <div class="captcha-img-wrap">
-                <img id="${prefix}_captchaImg" alt="Security CAPTCHA Challenge" />
-                <button type="button" class="captcha-refresh-btn" title="New CAPTCHA" onclick="refreshCaptchaWidget('${prefix}')">↻</button>
+                <img id="${prefix}_captchaImg" alt="Security Verification Code" />
+                <button type="button" class="captcha-refresh-btn" title="Refresh code" onclick="refreshCaptchaWidget('${prefix}')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </button>
             </div>
             <input type="hidden" id="${prefix}_captchaId" value="">
-            <input type="text" id="${prefix}_captchaInput" placeholder="Type the 5 characters shown above" autocomplete="off" maxlength="8" style="text-transform:uppercase;letter-spacing:2px;font-weight:700;">
+            <input type="text" id="${prefix}_captchaInput" placeholder="Enter the 5-character code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" oninput="const p=this.selectionStart;this.value=this.value.toUpperCase();if(p!==null)this.setSelectionRange(p,p);" style="text-transform:uppercase;letter-spacing:2px;font-weight:600;">
         </div>
     `;
 }
@@ -1096,7 +1112,7 @@ async function refreshCaptchaWidget(prefix) {
 function getCaptchaPayload(prefix) {
     return {
         captcha_id: document.getElementById(`${prefix}_captchaId`)?.value?.trim() || "",
-        captcha_answer: document.getElementById(`${prefix}_captchaInput`)?.value?.trim() || "",
+        captcha_answer: (document.getElementById(`${prefix}_captchaInput`)?.value?.trim() || "").toUpperCase(),
     };
 }
 
@@ -1167,11 +1183,11 @@ function renderOtpLoginPaneHTML({
         ${renderCaptchaWidgetHTML(prefix)}
         <div class="otp-row">
             <div>
-                <label class="field-label">Gmail Login OTP (6 digits)</label>
-                <input type="text" id="${otpId}" placeholder="Enter 6-digit code" maxlength="6" autocomplete="one-time-code">
+                <label class="field-label">One-Time Verification Code</label>
+                <input type="text" id="${otpId}" placeholder="6-digit code" maxlength="6" autocomplete="one-time-code">
             </div>
             <button type="button" class="btn-secondary btn-sm" style="height:40px;" onclick="sendEmailOtpHelper({emailInputId:'${emailId}', captchaPrefix:'${prefix}', purpose:'login', msgId:'${msgId}', btnEl:this})">
-                ✉ Send OTP
+                Send code
             </button>
         </div>
         <button type="button" class="${btnClass}" style="width:100%;padding:12px;" onclick="submitEmailOtpLogin(${args})">

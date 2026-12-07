@@ -399,7 +399,7 @@ def verify_current_user_email(payload: VerifyEmailPayload, user: Dict[str, Any] 
 def _get_google_oauth_config() -> tuple[str, set[str]]:
     settings = get_all_settings()
     client_id = (settings.get("google_client_id") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
-    admin_raw = (settings.get("google_admin_emails") or os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com")).strip()
+    admin_raw = (settings.get("google_admin_emails") or os.getenv("GOOGLE_ADMIN_EMAILS", "admin@gmail.com,christopherraj2009@gmail.com")).strip()
     admin_emails = {e.strip().lower() for e in admin_raw.split(",") if e.strip()}
     return client_id, admin_emails
 

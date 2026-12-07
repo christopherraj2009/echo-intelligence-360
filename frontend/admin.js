@@ -33,7 +33,6 @@ function renderAdminLogin(message = "") {
         <div class="auth-wrapper">
             <div class="auth-split">
                 <div class="auth-hero">
-                    ${renderHeroConstellationSVG("#fbbf24", "#f97316")}
                     <div class="live-pill"><span class="live-dot"></span> Knowledge Governance Console</div>
                     <h1>Manage company memory, access clearance, and policy health.</h1>
                     <p class="lead">
@@ -41,63 +40,66 @@ function renderAdminLogin(message = "") {
                     </p>
                     <div class="feature-list">
                         <div class="feature-row">
-                            <div class="feature-icon">⚖</div>
+                            <div class="feature-icon" style="color:#fbbf24;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            </div>
                             <div>
-                                <strong style="font-size:13.5px;">Conflict & Drift Audit</strong>
+                                <strong style="font-size:13.5px;">Conflict &amp; Drift Audit</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Spot contradictory deadlines, outdated procedures, and policy mismatches side-by-side.</div>
                             </div>
                         </div>
                         <div class="feature-row">
-                            <div class="feature-icon">👥</div>
+                            <div class="feature-icon" style="color:#fbbf24;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </div>
                             <div>
                                 <strong style="font-size:13.5px;">Department Access Control</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Provision employee accounts and isolate Engineering, Product, Security, and Finance records.</div>
                             </div>
                         </div>
                         <div class="feature-row">
-                            <div class="feature-icon">📊</div>
+                            <div class="feature-icon" style="color:#fbbf24;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                            </div>
                             <div>
-                                <strong style="font-size:13.5px;">Quality & Gap Analytics</strong>
+                                <strong style="font-size:13.5px;">Quality &amp; Gap Analytics</strong>
                                 <div style="font-size:12px;color:var(--text-secondary);">Track grounding scores, citation accuracy, and unanswered team questions.</div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="auth-card">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <div>
-                            <div class="brand-logo">ECHO<span>.</span> ADMIN</div>
-                            <p style="color:var(--text-secondary);font-size:12.5px;margin-top:2px;">
-                                Knowledge Governance & System Administration
-                            </p>
-                        </div>
-                        <span class="gmail-badge"><strong style="color:#ea4335;">G</strong> Admin Gmail</span>
+                <div class="auth-card portal-card-admin">
+                    <div>
+                        <div class="brand-logo admin-brand">${renderBrandMarkSVG("#d97706")} Echo<span>.</span> Admin</div>
+                        <p style="color:var(--text-secondary);font-size:12.5px;margin-top:4px;">
+                            Knowledge Governance &amp; System Administration
+                        </p>
                     </div>
 
-                    <div class="auth-tabs" style="margin:16px 0 14px;">
+                    <div class="auth-tabs">
                         <button type="button" class="auth-tab active" id="tabAdminPass" onclick="switchAdminAuthTab('pass')">Password</button>
                         <button type="button" class="auth-tab" id="tabAdminOtp" onclick="switchAdminAuthTab('otp')">Email OTP</button>
                     </div>
 
                     <div id="authAdminPassPane">
                         <div style="margin-bottom:14px;">
-                            <label class="field-label">Administrator Gmail (or Username)</label>
-                            <input type="email" id="adminUser" placeholder="admin@gmail.com" autocomplete="email">
+                            <label class="field-label">Administrator Email or Username</label>
+                            <input type="email" id="adminUser" placeholder="admin@company.com" autocomplete="email">
                         </div>
 
                         <div style="margin-bottom:14px;">
                             <label class="field-label">Password</label>
                             <div class="password-wrap">
-                                <input type="password" id="adminPass" placeholder="Enter admin password" autocomplete="current-password">
-                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('adminPass', this)">👁</button>
+                                <input type="password" id="adminPass" placeholder="Enter administrator password" autocomplete="current-password">
+                                <button type="button" class="eye-btn" title="Show or hide password" onclick="togglePasswordVisibility('adminPass', this)">${getEyeIconSVG(false)}</button>
                             </div>
                         </div>
 
                         ${renderCaptchaWidgetHTML("adminLogin")}
 
-                        <button class="btn-primary" style="width:100%;padding:12px;" onclick="submitAdminLogin()">
-                            Sign In
+                        <button class="btn-primary btn-admin-cta" style="width:100%;padding:11px;" onclick="submitAdminLogin()">
+                            Sign in to Admin Console
                         </button>
                     </div>
 
@@ -110,20 +112,21 @@ function renderAdminLogin(message = "") {
                             portal: "admin",
                             tokenKey: ADMIN_TOKEN_KEY,
                             onSuccessFn: "onAdminOtpLoginSuccess",
-                            btnLabel: "Verify OTP & Sign In",
-                            emailLabel: "Administrator Gmail (or Email)",
-                            emailPlaceholder: "admin@gmail.com",
+                            btnClass: "btn-primary btn-admin-cta",
+                            btnLabel: "Verify & Sign in",
+                            emailLabel: "Administrator Email",
+                            emailPlaceholder: "admin@company.com",
                         })}
                     </div>
 
-                    ${renderGoogleAuthBlock("adminGoogleAuth", "Continue with Admin Google (Gmail)")}
+                    ${renderGoogleAuthBlock("adminGoogleAuth", "Continue with Google")}
 
                     <div id="adminLoginMsg"${message ? ` style="margin-top:12px;"` : ""}>
                         ${message ? `<div class="badge badge-amber" style="width:100%;padding:9px 12px;border-radius:8px;">${escapeHTML(message)}</div>` : ""}
                     </div>
 
                     <div style="text-align:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
-                        <a class="portal-switch-link" href="/home">← Back to Echo Home (/home)</a>
+                        <a class="portal-switch-link" href="/home">← Back to Portal Selection</a>
                     </div>
                 </div>
             </div>
