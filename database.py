@@ -7,11 +7,18 @@ from typing import Any, Dict, List, Optional
 
 import bcrypt
 
-from crypto_utils import decrypt_text, encrypt_file_in_place, encrypt_text, hash_token, is_encrypted_file, is_encrypted_text
+from crypto_utils import (
+    decrypt_text,
+    encrypt_file_in_place,
+    encrypt_text,
+    get_runtime_data_dir,
+    hash_token,
+    is_encrypted_file,
+    is_encrypted_text,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-os.makedirs(DATA_DIR, exist_ok=True)
+DATA_DIR = get_runtime_data_dir()
 DB_PATH = os.getenv("ECHO_DB_PATH", os.path.join(DATA_DIR, "echo_memory.db"))
 SENSITIVE_SETTING_KEYS = {"gemini_api_key", "llm_api_key", "smtp_password"}
 

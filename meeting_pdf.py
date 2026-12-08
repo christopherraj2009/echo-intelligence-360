@@ -4,7 +4,11 @@ import re
 from typing import Any, Dict, List
 
 import pymupdf
-import speech_recognition as sr
+
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None  # type: ignore[assignment]
 
 from decision_dna import extract_decision_dna
 
@@ -37,6 +41,8 @@ def parse_meeting_captions(raw_text: str, ext: str = "") -> str:
 
 def transcribe_meeting_audio(audio_path: str) -> str:
     """Transcribes WAV/AIFF/FLAC meeting recordings using SpeechRecognition."""
+    if sr is None:
+        raise RuntimeError("Audio file transcription requires the optional SpeechRecognition package.")
     recognizer = sr.Recognizer()
     with sr.AudioFile(audio_path) as source:
         audio_data = recognizer.record(source)

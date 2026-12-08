@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "excludeFiles": "{Echo_Intelligence_360_TRIVORA_2026.pptx,JUDGE_PRESENTATION.md,README.md,Dockerfile,render.yaml,start.ps1,.vscode/**,data/*.db,data/*.db-shm,data/*.db-wal,data/.echo_master.key,chroma_db/**}"
+    }
+  }
+}

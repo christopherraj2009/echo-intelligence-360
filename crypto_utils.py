@@ -20,8 +20,22 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-os.makedirs(DATA_DIR, exist_ok=True)
+
+
+def get_runtime_data_dir() -> str:
+    """Returns a writable data directory, using /tmp/echo_data on read-only serverless hosts like Vercel."""
+    override = os.getenv("ECHO_DATA_DIR", "").strip()
+    if override:
+        target = override
+    elif os.getenv("VERCEL"):
+        target = os.path.join("/tmp", "echo_data")
+    else:
+        target = os.path.join(BASE_DIR, "data")
+    os.makedirs(target, exist_ok=True)
+    return target
+
+
+DATA_DIR = get_runtime_data_dir()
 KEY_FILE = os.getenv("ECHO_KEY_FILE", os.path.join(DATA_DIR, ".echo_master.key"))
 
 TEXT_PREFIX = "enc:v1:"

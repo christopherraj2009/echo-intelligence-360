@@ -5,7 +5,10 @@ from contextlib import asynccontextmanager
 from datetime import date as dt_date
 from typing import Any, Dict, List, Optional
 
-import speech_recognition as sr
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None  # type: ignore[assignment]
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +29,7 @@ from ai_engine import (
     test_ai_connection,
 )
 from core import delete_document_full, extract_text_from_file, get_document_full_text, ingest_content, search_knowledge
-from crypto_utils import encrypt_file_in_place, read_decrypted_file_bytes
+from crypto_utils import encrypt_file_in_place, get_runtime_data_dir, read_decrypted_file_bytes
 from database import (
     add_conversation_message,
     authenticate_user,
@@ -76,16 +79,25 @@ from meeting_pdf import (
 from ocr_engine import extract_text_with_ocr, find_tesseract_binary
 from sample_company_data import seed_company_dataset
 
-UPLOAD_DIR = os.path.join(BASE_DIR, "data", "uploads")
+UPLOAD_DIR = os.path.join(get_runtime_data_dir(), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md", ".csv", ".json", ".log", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "25"))
+_BOOTSTRAPPED = False
+
+
+def ensure_bootstrapped() -> None:
+    global _BOOTSTRAPPED
+    if _BOOTSTRAPPED:
+        return
+    init_db()
+    seed_company_dataset(force=False)
+    _BOOTSTRAPPED = True
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
-    seed_company_dataset(force=False)
+    ensure_bootstrapped()
     yield
 
 
@@ -100,6 +112,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers(request, call_next):
+    ensure_bootstrapped()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
@@ -1158,6 +1171,8 @@ async def transcribe_audio(
     file: UploadFile = File(...),
     _user: Dict[str, Any] = Depends(get_current_user),
 ):
+    if sr is None:
+        return {"status": "error", "message": "Server-side audio transcription requires the optional SpeechRecognition package."}
     filename = safe_filename(file.filename)
     audio_path = os.path.join(UPLOAD_DIR, filename)
     with open(audio_path, "wb") as buf:

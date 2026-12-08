@@ -3,16 +3,32 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 from typing import Any, Dict, List, Optional
 
-import chromadb
 import numpy as np
 import pymupdf
-from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from docx import Document
 from dotenv import load_dotenv
 
+try:
+    import chromadb
+    from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
+
+    HAS_CHROMADB = True
+except ImportError:
+    chromadb = None  # type: ignore[assignment]
+    Documents = List[str]  # type: ignore[misc,assignment]
+    Embeddings = List[List[float]]  # type: ignore[misc,assignment]
+
+    class EmbeddingFunction:  # type: ignore[no-redef]
+        def __class_getitem__(cls, _item: Any) -> Any:
+            return cls
+
+    HAS_CHROMADB = False
+
 from conflict_detector import detect_memory_conflicts
+from crypto_utils import get_runtime_data_dir
 from database import (
     delete_document_record,
     get_document,
@@ -31,7 +47,12 @@ from ocr_engine import extract_text_with_ocr
 load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CHROMA_PATH = os.getenv("CHROMA_PATH", os.path.join(BASE_DIR, "chroma_db"))
+DEFAULT_CHROMA_DIR = (
+    os.path.join(get_runtime_data_dir(), "chroma_db")
+    if os.getenv("VERCEL")
+    else os.path.join(BASE_DIR, "chroma_db")
+)
+CHROMA_PATH = os.getenv("CHROMA_PATH", DEFAULT_CHROMA_DIR)
 COLLECTION_NAME = os.getenv("COLLECTION_NAME", "echo_enterprise_memory_v2")
 
 
@@ -66,11 +87,120 @@ class LocalHashEmbedding(EmbeddingFunction[Documents]):
         vector[index] += sign * weight
 
 
-chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
-collection = chroma_client.get_or_create_collection(
-    name=COLLECTION_NAME,
-    embedding_function=LocalHashEmbedding(),
-)
+class SQLiteVectorCollection:
+    """Zero-dependency SQLite + NumPy vector store matching ChromaDB's collection API."""
+
+    def __init__(self, db_dir: str, collection_name: str, embedder: LocalHashEmbedding) -> None:
+        os.makedirs(db_dir, exist_ok=True)
+        self.db_path = os.path.join(db_dir, f"{collection_name}.sqlite3")
+        self.embedder = embedder
+        conn = self._conn()
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vector_chunks (
+                id TEXT PRIMARY KEY,
+                doc_id TEXT NOT NULL,
+                document TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                embedding BLOB NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_vector_chunks_doc_id ON vector_chunks(doc_id)")
+        conn.commit()
+        conn.close()
+
+    def _conn(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def count(self) -> int:
+        conn = self._conn()
+        total = int(conn.execute("SELECT COUNT(*) FROM vector_chunks").fetchone()[0])
+        conn.close()
+        return total
+
+    def upsert(self, ids: List[str], documents: List[str], metadatas: List[Dict[str, Any]]) -> None:
+        if not ids:
+            return
+        vectors = self.embedder(documents)
+        conn = self._conn()
+        for cid, doc_text, meta, vec in zip(ids, documents, metadatas, vectors):
+            blob = np.asarray(vec, dtype=np.float32).tobytes()
+            conn.execute(
+                """
+                INSERT INTO vector_chunks (id, doc_id, document, metadata_json, embedding)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    doc_id=excluded.doc_id,
+                    document=excluded.document,
+                    metadata_json=excluded.metadata_json,
+                    embedding=excluded.embedding
+                """,
+                (cid, str(meta.get("doc_id", "")), doc_text, json.dumps(meta), blob),
+            )
+        conn.commit()
+        conn.close()
+
+    def delete(self, where: Optional[Dict[str, Any]] = None) -> None:
+        if not where or "doc_id" not in where:
+            return
+        conn = self._conn()
+        conn.execute("DELETE FROM vector_chunks WHERE doc_id = ?", (where["doc_id"],))
+        conn.commit()
+        conn.close()
+
+    def get(
+        self,
+        where: Optional[Dict[str, Any]] = None,
+        include: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        conn = self._conn()
+        if where and "doc_id" in where:
+            rows = conn.execute(
+                "SELECT document, metadata_json FROM vector_chunks WHERE doc_id = ?",
+                (where["doc_id"],),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT document, metadata_json FROM vector_chunks").fetchall()
+        conn.close()
+        return {
+            "documents": [r["document"] for r in rows],
+            "metadatas": [json.loads(r["metadata_json"]) for r in rows],
+        }
+
+    def query(self, query_texts: List[str], n_results: int = 10) -> Dict[str, Any]:
+        if not query_texts:
+            return {"documents": [[]], "metadatas": [[]], "distances": [[]]}
+        conn = self._conn()
+        rows = conn.execute("SELECT document, metadata_json, embedding FROM vector_chunks").fetchall()
+        conn.close()
+        if not rows:
+            return {"documents": [[]], "metadatas": [[]], "distances": [[]]}
+
+        q_vec = np.asarray(self.embedder([query_texts[0]])[0], dtype=np.float32)
+        mat = np.vstack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
+        sims = mat @ q_vec
+        # Unit-normalized L2 squared distance: ||a - b||^2 = 2 - 2*(a·b)
+        dists = np.maximum(0.0, 2.0 * (1.0 - sims))
+        top_idx = np.argsort(dists)[: max(1, int(n_results))]
+        return {
+            "documents": [[rows[int(i)]["document"] for i in top_idx]],
+            "metadatas": [[json.loads(rows[int(i)]["metadata_json"]) for i in top_idx]],
+            "distances": [[float(dists[int(i)]) for i in top_idx]],
+        }
+
+
+_embedder = LocalHashEmbedding()
+if HAS_CHROMADB and not os.getenv("VERCEL") and os.getenv("USE_SQLITE_VECTORS", "").lower() != "true":
+    chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
+    collection = chroma_client.get_or_create_collection(
+        name=COLLECTION_NAME,
+        embedding_function=_embedder,
+    )
+else:
+    collection = SQLiteVectorCollection(CHROMA_PATH, COLLECTION_NAME, _embedder)
 
 
 def extract_text_from_file(file_path: str, filename: str) -> List[Dict[str, Any]]:
